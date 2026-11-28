@@ -210,7 +210,8 @@ jobs:
             --memory 2g --cpus 2 -e CHAMBERBOX_STT_TOKEN_CI="$tok" chamberbox-stt:local
           for _ in $(seq 1 15); do docker exec stt python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')" && break; sleep 1; done
           ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' stt)
-          sudo apt-get install -y -qq espeak-ng ffmpeg >/dev/null
+          # The runner image's package index goes stale (security updates replace files): refresh it first.
+          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng ffmpeg >/dev/null
           espeak-ng -v en-us -w en.wav "Please review the pull request tomorrow morning."
           espeak-ng -v pt-br -w pt.wav "Por favor, revise o código amanhã de manhã."
           ffmpeg -loglevel error -i pt.wav -c:a libopus pt.ogg
