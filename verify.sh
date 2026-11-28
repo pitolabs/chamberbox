@@ -84,10 +84,17 @@ CLOSED="3000 4180 2019 2375 2376"
 for p in $CLOSED; do
   if port_open "$IP" "$p"; then fail "tcp/$p reachable from outside"; else pass "tcp/$p closed"; fi
 done
-if ((FRONT)); then
-  if dc "ps --format '{{.Service}} {{.Publishers}}'" </dev/null | grep -qE '0\.0\.0\.0:|:::'; then fail "a service of this project publishes ports"; else pass "no service of this project publishes ports"; fi
+# One line per service: its name, then each published host port (none for expose-only services). A failed `ps`
+# fails the check instead of passing it.
+if published=$(dc "ps --all --format '{{.Service}} {{range .Publishers}}{{if .PublishedPort}}{{.URL}}:{{.PublishedPort}} {{end}}{{end}}'" </dev/null); then
+  publishers=$(awk 'NF > 1 {print $1}' <<<"$published" | sort -u | tr '\n' ' ')
+  if ((FRONT)); then
+    if [[ -z $publishers ]]; then pass "no service of this project publishes ports"; else fail "services publishing ports: $publishers"; fi
+  else
+    if [[ $publishers == "caddy " ]]; then pass "only caddy publishes ports"; else fail "services publishing ports: '${publishers}' (want caddy only)"; fi
+  fi
 else
-  if dc "ps --format '{{.Service}} {{.Publishers}}'" </dev/null | grep -v '^caddy ' | grep -qE '0\.0\.0\.0:|:::'; then fail "a service other than caddy publishes ports"; else pass "only caddy publishes ports"; fi
+  fail "could not list the project's published ports"
 fi
 
 echo "== IPv6 (phones on mobile data prefer it)"

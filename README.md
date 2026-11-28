@@ -93,8 +93,9 @@ the guide shows how a site pins a commit of chamberbox so upgrades are one revie
 
 ## ⚠️ Before you adopt
 
-- **arm64 or amd64 host, Docker with the iptables backend**: the host firewall uses the `DOCKER-USER` chain, which the
-  nftables backend does not have.
+- **arm64 host, Docker with the iptables backend**: the box image downloads arm64 builds of its CLI tools (CI builds
+  and smoke-tests it on arm64), and the host firewall uses the `DOCKER-USER` chain, which the nftables backend does not
+  have.
 - **Google login only**: oauth2-proxy is configured for Google accounts; other providers need a change in
   `oauth2-proxy/oauth2-proxy.cfg`.
 - **WhatsApp is an unofficial linked device**: against WhatsApp's terms, a linked number could be banned. It is
