@@ -1,0 +1,32 @@
+{
+	"_note": "Dictation-style sentences full of the jargon chamberbox developers say. Written knowing stt/vocabulary.txt, so they measure the best case for the correction pass. make-dictation.py renders each with several macOS voices.",
+	"voices": {
+		"pt": [
+			"Luciana",
+			"Eddy (Portuguese (Brazil))",
+			"Flo (Portuguese (Brazil))",
+			"Reed (Portuguese (Brazil))",
+			"Sandy (Portuguese (Brazil))",
+			"Rocko (Portuguese (Brazil))"
+		],
+		"en": ["Samantha", "Eddy (English (US))", "Flo (English (US))", "Reed (English (US))"]
+	},
+	"sentences": [
+		["pt", "Abre um pull request no chamberbox com o fix do Caddyfile e pede review pro Alex."],
+		["pt", "Roda o deploy na VM e depois o verify, e me manda o resultado no WhatsApp."],
+		["pt", "O OpenChamber não está conectando no OpenCode, olha os logs do container box-alex."],
+		["pt", "Cria uma branch nova chamada feature barra transcrição e faz o commit das mudanças."],
+		["pt", "Atualiza o docker-compose pra subir o serviço de speech-to-text com dois gigas de memória."],
+		["pt", "O endpoint do Caddy está retornando erro quatrocentos e um, confere a API key no Management Center."],
+		["pt", "Faz um refactor da função renderCompose e adiciona testes no render.test.ts."],
+		["pt", "Me lembra amanhã às nove de revisar o backlog no Linear e fechar as issues antigas."],
+		["pt", "Lê o README do Obsidian e configura o LiveSync pra sincronizar o vault pelo Tailscale."],
+		["pt", "Pede pro Claude escrever um script em TypeScript que lê o JSON e gera o Caddyfile."],
+		["pt", "Verifica se o GitHub Actions passou no main e se o build da imagem arm64 está ok."],
+		["pt", "Responde o e-mail do Fastmail dizendo que a reunião ficou pra quinta-feira às três da tarde."],
+		["en", "Open a pull request on chamberbox that bumps OpenChamber to the latest version and run the CI."],
+		["en", "Check the stt container logs and tell me why the WhatsApp voice note failed to transcribe."],
+		["en", "Refactor the deploy script so it rebuilds only the images that changed since the last commit."],
+		["en", "Ask Kimi to review the TypeScript in render.ts and suggest smaller functions."]
+	]
+}

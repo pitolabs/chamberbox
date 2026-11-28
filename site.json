@@ -1,0 +1,13 @@
+{
+	"name": "chamberbox",
+	"domain": "box.example.com",
+	"adminUser": "admin",
+	"boxMemory": "6g",
+	"env": {
+		"oauthClientId": "OAUTH2_PROXY_CLIENT_ID",
+		"oauthClientSecret": "OAUTH2_PROXY_CLIENT_SECRET",
+		"modelKey": "MODEL_KEY_{DEV}"
+	},
+	"model": { "keyEnv": "MODEL_API_KEY" },
+	"agent": { "sharedRepo": "https://github.com/pitolabs/builder-skills.git" }
+}

@@ -1,0 +1,47 @@
+# Words the speech-to-text correction pass should spell this way. One per line; '#' starts a comment.
+# Add product names, people, repos and jargon the recognizer gets wrong, then ./deploy.sh app (rebuilds stt).
+chamberbox
+OpenChamber
+OpenCode
+Caddy
+Caddyfile
+docker-compose
+WhatsApp
+Fastmail
+Obsidian
+LiveSync
+vault
+Tailscale
+GitHub
+GitHub Actions
+Linear
+Claude
+Kimi
+GPT
+TypeScript
+JavaScript
+Python
+JSON
+YAML
+README
+VM
+CI
+deploy
+verify
+pull request
+review
+commit
+branch
+merge
+refactor
+backlog
+issue
+endpoint
+API key
+Management Center
+speech-to-text
+stt
+arm64
+Hetzner
+Pulumi
+Cloudflare

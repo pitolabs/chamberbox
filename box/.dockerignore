@@ -1,0 +1,13 @@
+*
+!entrypoint.sh
+!opencode.json
+!retired-models.json
+!github-login.sh
+!seed-actions.py
+!whatsapp.py
+!project-actions.json
+!seed-voice.py
+!transcribe.sh
+!link-agent.mjs
+!agent-sync.mjs
+!github_known_hosts

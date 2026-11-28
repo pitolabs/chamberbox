@@ -1,0 +1,8 @@
+# The build context is the repository root (docker build -f stt/Dockerfile .): the dependencies come from the root
+# pyproject.toml and uv.lock. BuildKit reads this file, named after the Dockerfile, instead of a root .dockerignore.
+*
+!pyproject.toml
+!uv.lock
+!stt/server.py
+!stt/fetch-models.py
+!stt/vocabulary.txt

@@ -1,0 +1,17 @@
+{
+	"projectActions": [
+		{
+			"id": "chamberbox-github-login",
+			"name": "GitHub login",
+			"command": "chamberbox-github-login",
+			"icon": "key",
+			"openUrl": "https://github.com/login/device"
+		},
+		{
+			"id": "chamberbox-whatsapp",
+			"name": "WhatsApp",
+			"command": "chamberbox-whatsapp",
+			"requiresEnv": "WHATSAPP_MCP_URL"
+		}
+	]
+}

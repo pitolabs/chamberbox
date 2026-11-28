@@ -1,0 +1,14 @@
+{
+	"name": "guestbox",
+	"domain": "box.example.org",
+	"adminUser": "admin",
+	"boxMemory": "3g",
+	"front": { "network": "guest-front", "proxy": "192.0.2.22" },
+	"env": {
+		"oauthClientId": "OAUTH2_PROXY_CLIENT_ID",
+		"oauthClientSecret": "OAUTH2_PROXY_CLIENT_SECRET",
+		"modelKey": "MODEL_KEY_{DEV}"
+	},
+	"model": { "keyEnv": "MODEL_API_KEY" },
+	"agent": { "sharedRepo": "https://github.com/pitolabs/builder-skills.git" }
+}

@@ -1,0 +1,33 @@
+[project]
+name = "chamberbox"
+version = "0.1.0"
+# The oldest Python any image runs: the box's Debian bookworm python3 is 3.11 (box/*.py); stt and fastmail use 3.14,
+# whatsapp's apk python3 is 3.12. .python-version pins the one development and CI use (the stt image's).
+requires-python = ">=3.11"
+dependencies = []
+
+# Exact pins: uv.lock pins everything, and these say which Ruff and pytest the project expects. One group per service
+# with third-party dependencies; its Dockerfile installs only that group (uv export --only-group). fastmail/ and
+# whatsapp/ use the standard library only.
+[dependency-groups]
+dev = ["pytest==9.2.0", "ruff==0.17.6"]
+stt = ["av==19.0.2", "onnx-asr[cpu]==0.12.0"]
+
+[tool.uv]
+# Not a package to build; uv sync installs the dependencies only (the dev group; `uv sync --group stt` adds a service's).
+package = false
+
+[tool.uv.dependency-groups]
+# The stt image runs Python 3.14 and pins hashes for its wheels: resolve this group for 3.14 only, not for the 3.11
+# the box scripts run on.
+stt = { requires-python = ">=3.14" }
+
+[tool.pytest.ini_options]
+testpaths = ["stt", "whatsapp"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+# pycodestyle errors, pyflakes, import order, pyupgrade, bugbear.
+select = ["E", "F", "I", "UP", "B"]

@@ -1,0 +1,232 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels its older run (Renovate brings its PRs up to date with main). Pushes to the
+# default branch each get their own group and all run.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No bun-version: setup-bun reads "packageManager": "bun@x.y.z" from package.json.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.9" # the version stt/Dockerfile's uv image pins; Renovate keeps both together
+      - name: Tools (shellcheck, caddy)
+        run: |
+          set -euo pipefail
+          mkdir -p .cache/bin
+          curl -fsSL https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz | tar -xJ -C .cache/bin --strip-components=1
+          # The Caddy release comes from versions.env (Renovate updates it together with render.ts).
+          . ./versions.env
+          curl -fsSL "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_amd64.tar.gz" | tar -xz -C .cache/bin caddy
+          echo "$PWD/.cache/bin" >> "$GITHUB_PATH"
+      - name: Static checks (includes test/app-gate.sh and test/front.sh)
+        run: test/static.sh
+      - run: bun install --frozen-lockfile
+      - run: bun run format:check # biome ci: formatting, lint and imports, never writes
+      - run: bun run typecheck
+      - name: Renderer tests
+        run: bun run test
+      - run: uv sync --locked # fails if uv.lock no longer matches pyproject.toml; --frozen would not check
+      - run: sh scripts/ruff.sh format --check .
+      - run: sh scripts/ruff.sh check .
+      - name: Speech-to-text correction and gate tests (fake model endpoint)
+        run: uv run --locked pytest
+      - name: Both sites validate (Caddyfile through the pinned Caddy image, compose config with stand-in env files)
+        run: |
+          set -euo pipefail
+          bun scripts/render.ts --out "$RUNNER_TEMP/example"
+          test/site-check.sh "$RUNNER_TEMP/example"
+          bun scripts/render.ts --site test/fixtures/front --out "$RUNNER_TEMP/front"
+          test/site-check.sh "$RUNNER_TEMP/front"
+
+  base:
+    # base-repo-standard: gitleaks over every commit, jactionlint + zizmor, shellcheck, osv-scanner (mise.toml pins).
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # gitleaks scans every commit
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          cache: false # tools are verified against mise.lock on every download; a restored cache is not
+      - run: mise run check:secrets
+      - run: mise run check:workflows
+        env:
+          GH_TOKEN: ${{ github.token }} # zizmor's online audits (known-vulnerable-actions, stale refs)
+      - run: mise run check:shell
+      - run: mise run check:vulns
+
+  privacy:
+    # public-repo-standard: a backstop, not prevention (the hooks are): when it runs, the commits are already public.
+    # It catches what a machine without the hooks pushed, and new rules applied to old history.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # every commit, not only the last one
+          persist-credentials: false
+          # A pull request's own commits, not the test merge GitHub makes for it: that one is authored with the
+          # opener's GitHub e-mail setting and never reaches main.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          cache: false # tools are verified against mise.lock on every download; a restored cache is not
+      - run: sh scripts/privacy-scan.sh --history
+        env:
+          # Repository secret: the blocklist's text (gh secret set PRIVACY_BLOCKLIST < ~/.config/privacy/blocklist.txt).
+          PRIVACY_BLOCKLIST_TEXT: ${{ secrets.PRIVACY_BLOCKLIST }}
+          # A pull request from a fork gets no secrets: scan it with gitleaks and the identity check only.
+          PRIVACY_BLOCKLIST_OPTIONAL: ${{ github.event.pull_request.head.repo.fork || false }}
+
+  box-image:
+    # Hosts are arm64; build the images there too (GitHub's arm64 runner) and smoke-test them.
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build box image
+        run: docker build -t chamberbox-box:local box
+      - name: OpenChamber starts OpenCode 2 as non-root with no capabilities; agent files arrive read-only from agent-sync
+        run: |
+          set -euo pipefail
+          . ./versions.env
+          docker run --rm --entrypoint sh chamberbox-box:local -c 'opencode --version; openchamber --version' | tee versions.txt
+          grep -q "v$OPENCODE_VERSION" versions.txt && grep -q "^$OPENCHAMBER_VERSION" versions.txt
+          # Cold start as on a first deploy: an empty agent-files volume, the box started before agent-sync, which runs
+          # as in the rendered compose file without a config repository (the shared instructions alone). The home
+          # volume is also mounted at a second path, as site.json "homeAliases" does.
+          docker volume create agent-files >/dev/null
+          docker volume create home >/dev/null
+          docker run -d --name box --cap-drop ALL --security-opt no-new-privileges:true \
+            -v home:/home/box -v home:/home/old -v agent-files:/etc/chamberbox/agent:ro chamberbox-box:local
+          docker run -d --name agent-sync --user 0:0 --read-only --tmpfs /tmp -e HOME=/tmp --cap-drop ALL \
+            --security-opt no-new-privileges:true -v agent-files:/srv/agent \
+            -e CHAMBERBOX_AGENT_SHARED_REPO=https://github.com/pitolabs/builder-skills.git \
+            --entrypoint node chamberbox-box:local /usr/local/lib/chamberbox/agent-sync.mjs
+          for _ in $(seq 1 60); do
+            if docker exec box curl -sf http://127.0.0.1:3000/health > health.json 2>/dev/null && jq -e '.isOpenCodeReady == true' health.json >/dev/null; then break; fi
+            sleep 2
+          done
+          jq -c '{openchamberVersion, isOpenCodeReady, openCodeRunning}' health.json
+          jq -e --arg v "$OPENCHAMBER_VERSION" '.isOpenCodeReady == true and .openchamberVersion == $v' health.json
+          test "$(docker exec box id -u)" = 1000
+          # One volume at two paths: a file written at one shows at the other.
+          docker exec box sh -c 'echo probe > /home/box/.alias-probe && test "$(cat /home/old/.alias-probe)" = probe'
+          # box/link-agent.mjs retries every 30 s until the bundle is there: OpenCode's paths then link into the
+          # read-only mount, which the box cannot change. (Single quotes: the box's shell expands it.)
+          # shellcheck disable=SC2016
+          linked='test "$(readlink ~/.config/opencode/AGENTS.md)" = /etc/chamberbox/agent/AGENTS.md && test -s ~/.config/opencode/AGENTS.md && test -L ~/.config/opencode/skills/base-repo-standard'
+          for _ in $(seq 1 30); do docker exec box sh -c "$linked" && break; sleep 5; done
+          docker logs agent-sync 2>&1 | tail -5
+          docker exec box sh -c "$linked && ! touch /etc/chamberbox/agent/AGENTS.md 2>/dev/null"
+          docker logs box 2>&1 | tail -20
+          docker rm -f box agent-sync && docker volume rm agent-files home
+      - name: Build WhatsApp bridge image (GOWA, pinned digest + gate)
+        run: docker build -t chamberbox-whatsapp:local whatsapp
+      - name: WhatsApp bridge runs as uid 1000; only the gate answers, and only with the token
+        run: |
+          set -euo pipefail
+          test "$(docker run --rm --entrypoint id chamberbox-whatsapp:local -u)" = 1000
+          if docker run --rm chamberbox-whatsapp:local 2>err.txt; then echo "started without credentials" >&2; exit 1; fi
+          grep -q 'APP_BASIC_AUTH' err.txt
+          tok=$(openssl rand -hex 32)
+          # Same mounts as the compose service: read-only root, the session + media volumes, uid-1000 tmpfs dirs.
+          docker run -d --name wa --read-only -v wa-session:/app/storages -v wa-media:/app/statics/media \
+            --tmpfs /tmp:uid=1000,gid=1000 --tmpfs /app/statics/qrcode:uid=1000,gid=1000 --tmpfs /app/statics/senditems:uid=1000,gid=1000 \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            -e APP_BASIC_AUTH="chamberbox:$(openssl rand -hex 32)" -e CHAMBERBOX_WHATSAPP_TOKEN="$tok" -e CHAMBERBOX_WHATSAPP_DEVICE=ci \
+            -e CHAMBERBOX_WHATSAPP_MEDIA=/workspace/whatsapp/ci/media -e CHAMBERBOX_WHATSAPP_OS=ci \
+            chamberbox-whatsapp:local
+          for _ in $(seq 1 30); do docker exec wa wget -q -O /dev/null http://127.0.0.1:8080/health && break; sleep 2; done
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' wa)
+          code() { curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$@"; }
+          init='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whatsapp_app","arguments":{"action":"status"}}}'
+          test "$(code -X POST -d "$init" "http://$ip:8080/mcp")" = 401
+          test "$(code "http://$ip:3000/health")" = 000
+          curl -sf -X POST -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d "$init" "http://$ip:8080/mcp" | tee status.json
+          jq -e '.result.structuredContent == {"device_id":"ci","is_connected":false,"is_logged_in":false}' status.json
+          del='{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"whatsapp_message","arguments":{"action":"delete","phone":"1","message_id":"x"}}}'
+          curl -sf -X POST -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d "$del" "http://$ip:8080/mcp" | jq -e '.result.isError == true'
+          # The tool description points agents at this bridge's own media folder in the box.
+          list='{"jsonrpc":"2.0","id":3,"method":"tools/list"}'
+          curl -sf -X POST -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d "$list" "http://$ip:8080/mcp" \
+            | jq -e '[.result.tools[] | select(.name == "whatsapp_message") | .description | contains("/workspace/whatsapp/ci/media/")] == [true]'
+          docker logs wa 2>&1 | tail -20
+          docker rm -f wa && docker volume rm wa-session wa-media
+      - name: Fastmail gate refuses without its token and refuses delete/send before reaching Fastmail
+        run: |
+          set -euo pipefail
+          docker build -t chamberbox-fastmail:local fastmail
+          tok=$(openssl rand -hex 32)
+          # A dummy Fastmail token: every refusal below happens in the gate, so Fastmail is never called.
+          docker run -d --name fm --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+            -e FASTMAIL_API_TOKEN=fmu1-ci-dummy -e CHAMBERBOX_FASTMAIL_GATE_TOKEN="$tok" chamberbox-fastmail:local
+          for _ in $(seq 1 15); do docker exec fm python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')" && break; sleep 1; done
+          test "$(docker exec fm id -u)" = 65534
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' fm)
+          call() { printf '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"%s","arguments":{}}}' "$1"; }
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -d "$(call search_email)" "http://$ip:8080/mcp")" = 401
+          for t in delete_email update_email send_email delete_event; do
+            curl -sf -X POST -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d "$(call "$t")" "http://$ip:8080/mcp" \
+              | jq -e '.result.isError == true and (.result.content[0].text | contains("not available in this box"))'
+          done
+          docker logs fm 2>&1 | tail -5
+          docker rm -f fm
+      - name: Build speech-to-text image (Parakeet v3 int8, models by sha256)
+        run: docker build -f stt/Dockerfile -t chamberbox-stt:local . # root context: the packages come from uv.lock
+      - name: Speech-to-text refuses to start without tokens or with half a correction setup, refuses bad tokens and other routes, transcribes EN + pt-BR
+        run: |
+          set -euo pipefail
+          test "$(docker run --rm --entrypoint id chamberbox-stt:local -u)" = 65534
+          if docker run --rm chamberbox-stt:local 2>err.txt; then echo "started without tokens" >&2; exit 1; fi
+          grep -q 'CHAMBERBOX_STT_TOKEN' err.txt
+          tok=$(openssl rand -hex 32)
+          if docker run --rm -e CHAMBERBOX_STT_TOKEN_CI="$tok" -e CHAMBERBOX_STT_FIX_KEY="$tok" chamberbox-stt:local 2>err.txt; then echo "started with half a correction setup" >&2; exit 1; fi
+          grep -q 'CHAMBERBOX_STT_FIX_KEY needs CHAMBERBOX_STT_FIX_URL and STT_FIX_MODEL' err.txt
+          # Same limits as the compose service; no network needed at run time (models are in the image).
+          docker run -d --name stt --read-only --tmpfs /tmp:size=64m --cap-drop ALL --security-opt no-new-privileges:true \
+            --memory 2g --cpus 2 -e CHAMBERBOX_STT_TOKEN_CI="$tok" chamberbox-stt:local
+          for _ in $(seq 1 15); do docker exec stt python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')" && break; sleep 1; done
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' stt)
+          sudo apt-get install -y -qq espeak-ng ffmpeg >/dev/null
+          espeak-ng -v en-us -w en.wav "Please review the pull request tomorrow morning."
+          espeak-ng -v pt-br -w pt.wav "Por favor, revise o código amanhã de manhã."
+          ffmpeg -loglevel error -i pt.wav -c:a libopus pt.ogg
+          code() { curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$@"; }
+          u="http://$ip:8000/v1/audio/transcriptions"
+          test "$(code -F file=@en.wav "$u")" = 401
+          test "$(code -H 'Authorization: Bearer wrong' -F file=@en.wav "$u")" = 401
+          test "$(code -X POST -H "Authorization: Bearer $tok" "http://$ip:8000/v1/models/x")" = 404
+          test "$(code -H "Authorization: Bearer $tok" "http://$ip:8000/docs")" = 404
+          test "$(code -H "Authorization: Bearer $tok" -F file=@/etc/hostname "$u")" = 415
+          for f in en.wav pt.wav pt.ogg; do
+            curl -sf --max-time 120 -H "Authorization: Bearer $tok" -F "file=@$f" -F model=whisper-1 "$u" | tee "$f.json"; echo
+          done
+          jq -e '.text | ascii_downcase | test("review") and test("request")' en.wav.json
+          # espeak-ng's pt-BR voice is too robotic for a word-level check; a site's verify checks pt-BR with a natural voice.
+          jq -e '.text | ascii_downcase | test("por favor")' pt.wav.json
+          jq -e '.text | ascii_downcase | test("por favor")' pt.ogg.json
+          docker logs stt 2>&1 | grep -v telemetry | tail -8
+          docker rm -f stt

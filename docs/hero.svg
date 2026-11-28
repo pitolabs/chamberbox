@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 300" role="img" aria-labelledby="title">
+	<title id="title">chamberbox: one gated, isolated OpenChamber box per developer, behind Google login, on one Docker host</title>
+	<defs>
+		<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+			<stop offset="0" stop-color="#151a2d"/>
+			<stop offset="1" stop-color="#232c4a"/>
+		</linearGradient>
+		<linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+			<stop offset="0" stop-color="#7aa2ff"/>
+			<stop offset="1" stop-color="#b78bff"/>
+		</linearGradient>
+		<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+			<path d="M0,0 L10,5 L0,10 z" fill="#9aa6c8"/>
+		</marker>
+	</defs>
+	<rect width="960" height="300" rx="18" fill="url(#bg)"/>
+	<g font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial" fill="#eef1fb">
+		<text x="48" y="64" font-size="34" font-weight="700">chamberbox</text>
+		<text x="48" y="94" font-size="17" fill="#c5cce4">OpenChamber boxes for a team: one gated, isolated container per developer</text>
+		<rect x="48" y="108" width="180" height="4" rx="2" fill="url(#accent)"/>
+		<g font-size="15">
+			<rect x="48" y="150" width="150" height="80" rx="12" fill="#2b3557" stroke="#4a5785"/>
+			<text x="123" y="180" text-anchor="middle">🌐 Browser</text>
+			<text x="123" y="204" text-anchor="middle" font-size="12" fill="#9aa6c8">dev.box.example.com</text>
+			<rect x="238" y="150" width="150" height="80" rx="12" fill="#2b3557" stroke="#4a5785"/>
+			<text x="313" y="180" text-anchor="middle">🔒 Caddy</text>
+			<text x="313" y="204" text-anchor="middle" font-size="12" fill="#9aa6c8">TLS + Google login</text>
+			<rect x="428" y="150" width="170" height="80" rx="12" fill="#2b3557" stroke="#4a5785"/>
+			<text x="513" y="180" text-anchor="middle">📦 Box per developer</text>
+			<text x="513" y="204" text-anchor="middle" font-size="12" fill="#9aa6c8">OpenChamber + OpenCode</text>
+			<rect x="638" y="150" width="130" height="80" rx="12" fill="#2b3557" stroke="#4a5785"/>
+			<text x="703" y="180" text-anchor="middle">🎙️ Speech</text>
+			<text x="703" y="204" text-anchor="middle" font-size="12" fill="#9aa6c8">shared, on CPU</text>
+			<rect x="798" y="150" width="120" height="80" rx="12" fill="#2b3557" stroke="#4a5785"/>
+			<text x="858" y="180" text-anchor="middle">🛡️ Gates</text>
+			<text x="858" y="204" text-anchor="middle" font-size="12" fill="#9aa6c8">WhatsApp, mail</text>
+		</g>
+		<g stroke="#9aa6c8" stroke-width="2" marker-end="url(#arrow)">
+			<line x1="198" y1="190" x2="234" y2="190"/>
+			<line x1="388" y1="190" x2="424" y2="190"/>
+			<line x1="598" y1="190" x2="634" y2="190"/>
+			<line x1="768" y1="190" x2="794" y2="190"/>
+		</g>
+		<text x="48" y="270" font-size="13" fill="#9aa6c8">Each box: its own network, volumes and model key; no root, no Docker, no way to the host or other boxes.</text>
+	</g>
+</svg>

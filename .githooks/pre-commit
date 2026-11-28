@@ -1,0 +1,35 @@
+#!/bin/sh
+# Before each commit: refuses a staged secret or personal data (scripts/privacy-scan.sh: the pinned gitleaks from
+# mise.toml, the personal-data rules in .gitleaks.toml and a private blocklist), then formats the staged files with
+# the repo's pinned Biome (TypeScript, JSON) and Ruff (Python). Turned on by `bun install` ("prepare" in package.json)
+# and by scripts/setup.sh (core.hooksPath .githooks). scripts/biome.sh and scripts/ruff.sh run only the pinned tools.
+set -eu
+sh "$(git rev-parse --show-toplevel)/scripts/privacy-scan.sh" --staged
+
+# The formatters rewrite the working-tree file and `git update-index --again` re-stages it whole, so a staged file that
+# also has unstaged edits would get those edits committed. Refuse any path in both the staged and the unstaged diff,
+# whatever its status letters (MM, AM, RM, CM). Each list names a path once, so a path in both is a duplicate.
+both=$({
+  git diff --cached --name-only --diff-filter=ACMR
+  git diff --name-only
+} | sort | uniq -d)
+if [ -n "$both" ]; then
+  echo "pre-commit: these staged files also have unstaged changes; stage them (git add) or set the changes aside first:" >&2
+  printf '%s\n' "$both" | sed 's/^/  /' >&2
+  exit 1
+fi
+
+root=$(git rev-parse --show-toplevel)
+sh "$root/scripts/biome.sh" check --write --staged --files-ignore-unknown=true --no-errors-on-unmatched
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR -- '*.py' '*.pyi')
+if [ -n "$staged" ]; then
+  # Paths with spaces or newlines would split here; the repo's Python files have neither.
+  # shellcheck disable=SC2086
+  sh "$root/scripts/ruff.sh" format -- $staged
+  # shellcheck disable=SC2086
+  sh "$root/scripts/ruff.sh" check --fix -- $staged
+fi
+
+# Re-stage what the formatters rewrote: only already-staged paths, none of which has unstaged changes (checked above).
+git update-index --again
