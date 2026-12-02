@@ -2,7 +2,7 @@
 # endpoint) from its pinned multi-arch image, plus gate.py, the allowlist the box talks to. Built on the VM.
 # Runs as uid 1000 (not GOWA's root entrypoint, which only chowns bind mounts): the directories below start out
 # owned by 1000, so new named volumes copy that ownership.
-FROM aldinokemal2104/go-whatsapp-web-multidevice:v9.10.0@sha256:026f31c4d2e3fb448a7cc1abbb3319a7ddc25d51ed9136f2ea7ae0b03219a53c
+FROM aldinokemal2104/go-whatsapp-web-multidevice:v9.11.0@sha256:b895cf042eddee80d819a3245fcdde09ae71e57fc5ab074c6cd81504c4d64e44
 USER root
 RUN apk add --no-cache python3=3.12.16-r0 libexpat=2.10.0-r0 \
     && install -d -o 1000 -g 1000 /app/storages /app/statics /app/statics/qrcode /app/statics/senditems /app/statics/media
