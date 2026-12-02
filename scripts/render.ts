@@ -138,7 +138,7 @@ export const TAILSCALE_IMAGE =
 export const OAUTH2_PROXY_IMAGE =
 	"quay.io/oauth2-proxy/oauth2-proxy:v7.15.5@sha256:8498b0d0ef0a7b29686414000a08aee467f02d0299c9ed1e006a8f33fc017916";
 export const SOCAT_IMAGE =
-	"alpine/socat:1.8.1.3@sha256:5aa280c6fc5bee94dbd2bbdf2a58d30f50396eaa110be84b03636945b157ae68";
+	"alpine/socat:1.8.1.3@sha256:c95c67c1b4860a195bb2ea1351cb8388e1ec1bf4636633ccac7e0d19661ed5fe";
 export const HOME_PROXY_URL = "http://home-proxy:8888";
 const WHATSAPP_ACCOUNT = /^[a-z][a-z0-9]{1,15}$/;
 const MAX_WHATSAPP_ACCOUNTS = 4;

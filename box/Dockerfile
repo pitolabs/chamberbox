@@ -1,7 +1,7 @@
 # OpenChamber + OpenCode developer box: OpenChamber 2.5.0 + OpenCode 2.1.1 (arm64 Debian bookworm).
 # Built on the Docker host by deploy.sh; one container per developer, each with its own volumes and network.
 # Versions: keep in step with versions.env (test/static.sh checks).
-FROM node:26-bookworm@sha256:b7087bc4d973034b30854b378ba107f9fab622b47514cb7e2592e41b8bab8d49
+FROM node:26-bookworm@sha256:a267362a914c45558402f13d3060af8fabefaee587799f2bb03f688108779f4d
 
 RUN set -eux; \
     apt-get update; \
