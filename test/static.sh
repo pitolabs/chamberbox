@@ -51,6 +51,11 @@ if grep -q "@openchamber/web@$OPENCHAMBER_VERSION " box/Dockerfile && grep -q "@
 else
   fail "box/Dockerfile versions differ from versions.env"
 fi
+if [[ $(jq -r '.devDependencies["@openchamber/sdk"]' package.json) == "$OPENCHAMBER_VERSION" && $(jq -r '.openchamber.engines.openchamber' box/extensions/whatsapp/package.json) == ">=$OPENCHAMBER_VERSION" ]]; then
+  pass "SDK and extension follow OpenChamber $OPENCHAMBER_VERSION"
+else
+  fail "@openchamber/sdk (package.json) or engines.openchamber (box/extensions/whatsapp/package.json) differs from OPENCHAMBER_VERSION"
+fi
 if grep -qE "\"caddy:$CADDY_VERSION-[^\"]*@sha256:" scripts/render.ts && grep -q "oauth2-proxy:v$OAUTH2_PROXY_VERSION@" scripts/render.ts; then pass "scripts/render.ts agrees with versions.env"; else fail "scripts/render.ts image versions differ from versions.env"; fi
 if grep -qi 'oh-my-open\|omo' box/Dockerfile box/opencode.json; then fail "OMO referenced (not supported on OpenCode 2 yet)"; else pass "no OMO in the box"; fi
 if grep -vE '^\s*#' verify.sh deploy.sh scripts/site.sh | grep -qE '\bmapfile\b'; then fail "laptop scripts use mapfile (not in macOS bash 3.2)"; else pass "laptop scripts avoid mapfile (macOS bash 3.2)"; fi

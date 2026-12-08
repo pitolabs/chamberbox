@@ -124,8 +124,16 @@ jobs:
           # volume is also mounted at a second path, as site.json "homeAliases" does.
           docker volume create agent-files >/dev/null
           docker volume create home >/dev/null
+          # The home of a box an earlier image ran: its OpenCode config with the V1 permission key the old WhatsApp
+          # pairing action wrote, and its project file with a retired chamberbox action next to the developer's own.
+          docker run --rm --entrypoint sh -v home:/home/box chamberbox-box:local -c '
+            mkdir -p ~/.config/openchamber/projects
+            jq ". + {permission: {whatsapp_whatsapp_send: \"allow\"}}" /etc/chamberbox/opencode.json > ~/.config/opencode/opencode.json
+            echo "{\"version\":1,\"projectActions\":[{\"id\":\"chamberbox-github-login\",\"name\":\"GitHub login\",\"command\":\"x\"},{\"id\":\"mine\",\"name\":\"Mine\",\"command\":\"true\"}]}" > ~/.config/openchamber/projects/path_L2hvbWUvYm94.json'
+          # A developer with one WhatsApp number whose gate does not answer (nothing listens on port 9).
           docker run -d --name box --cap-drop ALL --security-opt no-new-privileges:true \
-            -e OPENCHAMBER_LAN_URL=https://alex.box.example.com \
+            -e OPENCHAMBER_LAN_URL=https://alex.box.example.com -e CHAMBERBOX_MCP_SERVERS=whatsapp \
+            -e WHATSAPP_MCP_URL=http://127.0.0.1:9/mcp -e WHATSAPP_MCP_TOKEN=ci-token \
             -v home:/home/box -v home:/home/old -v agent-files:/etc/chamberbox/agent:ro chamberbox-box:local
           docker run -d --name agent-sync --user 0:0 --read-only --tmpfs /tmp -e HOME=/tmp --cap-drop ALL \
             --security-opt no-new-privileges:true -v agent-files:/srv/agent \
@@ -153,6 +161,15 @@ jobs:
           skill='curl -sf http://127.0.0.1:3000/api/skill | jq -e "[.data[].id] | index(\"base-repo-standard\")" >/dev/null'
           for _ in $(seq 1 30); do docker exec box sh -c "$skill" && break; sleep 2; done
           docker exec box sh -c "$skill"
+          # The WhatsApp extension: its numbers file outside every volume, installed and approved in the background,
+          # its service answering through OpenChamber without tokens, its skill loaded; the OpenCode config carries
+          # the number's server and the old V1 send key as a V2 rule.
+          retry() { for _ in $(seq 1 30); do docker exec box sh -c "$1" && return 0; sleep 2; done; docker exec box sh -c "$1"; }
+          test "$(docker exec box stat -c '%a %U' /run/chamberbox/whatsapp.json)" = "600 box"
+          retry 'curl -sf http://127.0.0.1:3000/api/guests | jq -e ".guests[] | select(.id == \"chamberbox-whatsapp\") | .enabled != false and ((.capabilities.requested | sort) == (.capabilities.granted | sort))" >/dev/null'
+          retry 'curl -sf -X POST -H "Content-Type: application/json" -d "{\"method\":\"GET\",\"path\":\"/numbers\"}" http://127.0.0.1:3000/api/guests/chamberbox-whatsapp/service/request | jq -e ".status == 200 and (.body | fromjson | .numbers | length == 1 and .[0].account == \"main\" and .[0].linked == false and (.[0] | has(\"error\")) and (.[0] | has(\"token\") | not))" >/dev/null'
+          retry 'curl -sf http://127.0.0.1:3000/api/skill | jq -e "[.data[].id] | index(\"chamberbox-whatsapp\")" >/dev/null'
+          docker exec box jq -e '.mcp.servers.whatsapp.url == "{env:WHATSAPP_MCP_URL}" and ([.permissions[] | select(.action | test("_whatsapp_send$"))] == [{"action":"whatsapp_whatsapp_send","resource":"*","effect":"allow"}]) and (has("permission") | not)' /home/box/.config/opencode/opencode.json
           docker logs agent-sync 2>&1 | tail -5
           docker exec box sh -c "$linked && ! touch /etc/chamberbox/agent/AGENTS.md 2>/dev/null"
           docker logs box 2>&1 | tail -20

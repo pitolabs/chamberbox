@@ -31,20 +31,21 @@ if jq -e "${retired_args[@]}" "($retired_filter) != ." "$cfg" >/dev/null 2>&1; t
 		echo "chamberbox: WARNING could not replace retired models in OpenCode config" >&2
 	fi
 fi
-# Remote MCP servers (CHAMBERBOX_MCP_SERVERS: space-separated names, e.g. fastmail and the developer's own): no
-# pairing, so they are configured here. For each name whose <NAME>_MCP_URL and <NAME>_MCP_TOKEN are set, the server is
-# added when absent, URL and token by {env:} reference only. A server of this shape that is no longer listed (the
-# developer opted out) is removed again; one the developer edited, and the whatsapp servers, are kept.
+# Remote MCP servers (CHAMBERBOX_MCP_SERVERS: space-separated names, the WhatsApp numbers first, then fastmail and the
+# developer's own): configured here. For each name whose <NAME>_MCP_URL and <NAME>_MCP_TOKEN are set (the name
+# upper-cased, `-` as `_`: whatsapp-bot reads WHATSAPP_BOT_MCP_URL), the server is added when absent, URL and token by
+# {env:} reference only. A server of this shape that is no longer listed (the developer opted out, a number was
+# removed) is removed again; one the developer edited is kept.
 mcp_have=""
 for name in ${CHAMBERBOX_MCP_SERVERS:-}; do
-	url_var="${name^^}_MCP_URL"
-	token_var="${name^^}_MCP_TOKEN"
-	if [ -n "$(printenv "$url_var" || true)" ] && [ -n "$(printenv "$token_var" || true)" ]; then
+	prefix=${name^^}
+	prefix=${prefix//-/_}
+	if [ -n "$(printenv "${prefix}_MCP_URL" || true)" ] && [ -n "$(printenv "${prefix}_MCP_TOKEN" || true)" ]; then
 		mcp_have="$mcp_have $name"
 	fi
 done
 # shellcheck disable=SC2016 # $k, $n, $list, $have are jq variables (--arg), not shell ones
-mcp_filter='def entry($k): ($k | ascii_upcase) as $n | {
+mcp_filter='def entry($k): ($k | ascii_upcase | gsub("-"; "_")) as $n | {
 		"type": "remote",
 		"url": "{env:\($n)_MCP_URL}",
 		"headers": {"Authorization": "Bearer {env:\($n)_MCP_TOKEN}"},
@@ -54,8 +55,7 @@ mcp_filter='def entry($k): ($k | ascii_upcase) as $n | {
 	| reduce [$have | scan("[^ ]+")][] as $k (.;
 		if (.mcp.servers[$k] // null) == null then .mcp.servers[$k] = entry($k) else . end)
 	| if (.mcp.servers | type) == "object" then
-		.mcp.servers |= with_entries(select(
-			(.value == entry(.key) and (.key | IN($listed[]) | not) and (.key | startswith("whatsapp") | not)) | not))
+		.mcp.servers |= with_entries(select((.value == entry(.key) and (.key | IN($listed[]) | not)) | not))
 	else . end'
 mcp_args=(--arg list "${CHAMBERBOX_MCP_SERVERS:-}" --arg have "$mcp_have")
 if jq -e "${mcp_args[@]}" "($mcp_filter) != ." "$cfg" >/dev/null 2>&1; then
@@ -65,6 +65,32 @@ if jq -e "${mcp_args[@]}" "($mcp_filter) != ." "$cfg" >/dev/null 2>&1; then
 	else
 		rm -f "$cfg.tmp"
 		echo "chamberbox: WARNING could not update the MCP servers in OpenCode config" >&2
+	fi
+fi
+# WhatsApp sends ask first: one OpenCode 2 permission rule covers every number's whatsapp_send. The V1 key earlier
+# images wrote (permission.<server>_whatsapp_send) moves to a rule with the developer's own choice; the "ask" rule is
+# added only when the box has a number and no WhatsApp send rule exists, so a developer's own rule stays.
+# shellcheck disable=SC2016 # $old, $have are jq variables, not shell ones
+wa_filter='def wa_send: test("^whatsapp.*_whatsapp_send$");
+	((.permission // {}) | if type == "object" then to_entries else [] end
+		| map(select((.key | wa_send) and (.value == "allow" or .value == "ask" or .value == "deny")))) as $old
+	| if ($old | length) > 0 then
+		.permissions = ((.permissions // []) + ($old | map({action: .key, resource: "*", effect: .value})))
+		| .permission |= with_entries(select(.key | wa_send | not))
+		| if .permission == {} then del(.permission) else . end
+	else . end
+	| if ([$have | scan("[^ ]+")] | any(startswith("whatsapp")))
+		and (((.permissions // []) | map(select((.action? // "") | wa_send)) | length) == 0)
+	then .permissions = ((.permissions // []) + [{action: "whatsapp*_whatsapp_send", resource: "*", effect: "ask"}])
+	else . end'
+wa_args=(--arg have "$mcp_have")
+if jq -e "${wa_args[@]}" "($wa_filter) != ." "$cfg" >/dev/null 2>&1; then
+	if jq "${wa_args[@]}" "$wa_filter" "$cfg" > "$cfg.tmp"; then
+		mv "$cfg.tmp" "$cfg"
+		echo "chamberbox: WhatsApp sends ask first (permissions in OpenCode config)" >&2
+	else
+		rm -f "$cfg.tmp"
+		echo "chamberbox: WARNING could not set the WhatsApp send permission in OpenCode config" >&2
 	fi
 fi
 if [ ! -f "$HOME/.bashrc" ]; then
@@ -90,5 +116,12 @@ python3 /usr/local/lib/chamberbox/seed-actions.py || echo "chamberbox: WARNING c
 link_agent() { node /usr/local/lib/chamberbox/link-agent.mjs; }
 link_agent || echo "chamberbox: agent instructions not linked yet (agent-sync pending?); retrying every 30 s" >&2
 (while :; do if link_agent >/dev/null 2>&1; then sleep 1800; else sleep 30; fi; done) &
+
+# The WhatsApp extension (box/extensions/whatsapp): the numbers and their gate tokens for its service, then, once
+# OpenChamber answers, the extension installed and approved, or removed when the box has no number.
+node /usr/local/lib/chamberbox/whatsapp-extension.mjs numbers \
+	|| echo "chamberbox: WARNING could not write the WhatsApp numbers file" >&2
+(node /usr/local/lib/chamberbox/whatsapp-extension.mjs install \
+	|| echo "chamberbox: WARNING could not set up the WhatsApp extension" >&2) &
 
 exec "$@"

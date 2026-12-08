@@ -495,7 +495,8 @@ export function whatsappBridges(d: Developer): WhatsAppBridge[] {
 	];
 }
 
-/** The MCP servers the box's entrypoint configures in OpenCode: Fastmail first, then the developer's own list. */
+/** The MCP servers of gates and other projects: Fastmail first, then the developer's own list. renderCompose lists the
+ * WhatsApp numbers' servers (whatsappBridges' aliases) before them in CHAMBERBOX_MCP_SERVERS. */
 export const mcpServers = (d: Developer) => [...(d.fastmail ? ["fastmail"] : []), ...(d.mcp ?? []).map((m) => m.name)];
 
 export const boxSubnet = (i: number) => `172.31.${129 + i}.0/24`;
@@ -602,6 +603,7 @@ export function renderCompose(site: Site, devs: readonly Developer[], apps: read
 				...wa.map((w) => `${w.envPrefix}_MCP_TOKEN`),
 				...servers.map((n) => `${n.toUpperCase()}_MCP_TOKEN`),
 			];
+			const listed = [...wa.map((w) => w.alias), ...servers];
 			return `
   box-${d.name}:
     # ${d.email}: https://${d.name}.${site.domain}
@@ -630,10 +632,10 @@ export function renderCompose(site: Site, devs: readonly Developer[], apps: read
       FASTMAIL_MCP_URL: ${FASTMAIL_URL}`
 					: ""
 			}${mcpEnv}${
-				servers.length
+				listed.length
 					? `
       # MCP servers the entrypoint adds to OpenCode's config (URL and token by {env:} reference).
-      CHAMBERBOX_MCP_SERVERS: "${servers.join(" ")}"`
+      CHAMBERBOX_MCP_SERVERS: "${listed.join(" ")}"`
 					: ""
 			}
     env_file:

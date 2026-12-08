@@ -58,6 +58,11 @@
 			"matchManagers": ["custom.regex"],
 			"matchFileNames": [".github/workflows/ci.yml"],
 			"pinDigests": false
+		},
+		{
+			"description": "The SDK has the version of the OpenChamber it describes: it moves by hand with OPENCHAMBER_VERSION in versions.env (chamberbox-update), and the extension bundles are rebuilt with it.",
+			"matchPackageNames": ["@openchamber/sdk"],
+			"enabled": false
 		}
 	]
 }

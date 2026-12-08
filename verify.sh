@@ -323,6 +323,27 @@ PROBE
     if dc "exec -T box-$o sh -c 'for h in whatsapp-$id $ips; do timeout 5 bash -c \"exec 3<>/dev/tcp/\$h/8080\" && exit 0; done; exit 1'" </dev/null >/dev/null 2>&1; then fail "box-$o reaches $d's WhatsApp ($alias)"; else pass "box-$o cannot reach $d's WhatsApp ($alias)"; fi
   done
 done
+# The WhatsApp extension (box/extensions/whatsapp): installed and approved in each box with a number, its service
+# answering for every number without a token, the numbers file 0600 outside the volumes, sends behind a permission
+# rule; absent in a box without a number.
+for d in $DEVS; do
+  n=0; for w in $WHATSAPP_BRIDGES; do [[ ${w%%:*} == "$d" ]] && n=$((n + 1)); done
+  ext=$(dc "exec -T box-$d sh -s" </dev/null <<'PROBE' 2>&1
+echo "installed=$(curl -sf http://127.0.0.1:3000/api/guests | jq -c '[.guests[] | select(.id == "chamberbox-whatsapp") | .enabled != false and ((.capabilities.requested | sort) == (.capabilities.granted | sort))]')"
+echo "numbers=$(curl -sf -X POST -H 'Content-Type: application/json' -d '{"method":"GET","path":"/numbers"}' http://127.0.0.1:3000/api/guests/chamberbox-whatsapp/service/request | jq -r 'if .status == 200 then (.body | fromjson | .numbers | if any(.[]; has("token") or has("url")) then "with tokens" else length end) else "status \(.status)" end')"
+echo "file=$(stat -c '%a %U' /run/chamberbox/whatsapp.json 2>/dev/null || echo none)"
+echo "send=$(jq '[.permissions[]? | select((.action // "") | test("^whatsapp.*_whatsapp_send$"))] | length' /home/box/.config/opencode/opencode.json)"
+PROBE
+)
+  if ((n > 0)); then
+    if grep -qx 'installed=\[true\]' <<<"$ext"; then pass "box-$d: WhatsApp extension installed and approved"; else fail "box-$d: WhatsApp extension: $(grep '^installed=' <<<"$ext")"; fi
+    if grep -qx "numbers=$n" <<<"$ext"; then pass "box-$d: its service answers for $n number(s), without tokens"; else fail "box-$d: WhatsApp extension service: $(grep '^numbers=' <<<"$ext") (want $n)"; fi
+    if grep -qx 'file=600 box' <<<"$ext"; then pass "box-$d: numbers file is 0600, outside the volumes"; else fail "box-$d: WhatsApp numbers file: $(grep '^file=' <<<"$ext")"; fi
+    if grep -qxE 'send=[1-9][0-9]*' <<<"$ext"; then pass "box-$d: a permission rule covers WhatsApp sends"; else fail "box-$d: no permission rule for WhatsApp sends ($(grep '^send=' <<<"$ext"))"; fi
+  else
+    if grep -qx 'installed=\[\]' <<<"$ext" && grep -qx 'file=none' <<<"$ext"; then pass "box-$d: no WhatsApp extension"; else fail "box-$d: WhatsApp extension without a number: $(tr '\n' ' ' <<<"$ext")"; fi
+  fi
+done
 
 echo "== fastmail (read, drafts and archive through the gate)"
 for d in $FASTMAIL_DEVS; do
