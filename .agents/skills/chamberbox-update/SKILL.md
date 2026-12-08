@@ -65,6 +65,8 @@ flags, config renames and minimum runtimes. Known traps:
 ## 3. Bump
 
 - `versions.env` and `box/Dockerfile` go together; `verify.sh` and CI read the versions from `versions.env`.
+- `@openchamber/sdk` in `package.json` and `engines.openchamber` in `box/extensions/whatsapp/package.json` move with
+  `OPENCHAMBER_VERSION`; then `bun run build:extensions`.
 - Keep each base on its current major line unless step 0 said otherwise; only the digest moves.
 - Compose images live in `scripts/render.ts` (keep the `export const <NAME>_IMAGE =` shape Renovate matches).
 - **stt Python:** the direct dependencies are the exact pins of the `stt` group in `pyproject.toml`; `uv.lock` holds
