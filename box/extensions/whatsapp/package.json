@@ -10,7 +10,7 @@
 		},
 		"id": "chamberbox-whatsapp",
 		"name": "WhatsApp",
-		"icon": "whatsapp",
+		"icon": "icon.svg",
 		"contributes": {
 			"panel": {
 				"entry": "panel/index.html",
