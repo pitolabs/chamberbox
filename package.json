@@ -8,10 +8,12 @@
 		"format:check": "sh scripts/biome.sh ci .",
 		"typecheck": "tsc --noEmit",
 		"test": "bun test test/",
+		"build:extensions": "bun scripts/build-extensions.ts",
 		"prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.8",
+		"@openchamber/sdk": "2.9.0",
 		"@types/bun": "1.4.5",
 		"typescript": "7.0.2"
 	}

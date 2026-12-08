@@ -585,7 +585,7 @@ describe("mcp (opt-in)", () => {
 		expect(() => mcp([{ ...notes, container: "bad name" }])).toThrow(/container/);
 		expect(() => mcp([1, 2, 3, 4, 5].map((i) => ({ ...notes, name: `notes${i}` })))).toThrow(/at most 4/);
 	});
-	test("the box gets the URL in compose and the server list, Fastmail first; the token stays in the env file", () => {
+	test("the box gets the URL in compose and the server list, WhatsApp first, then Fastmail; the token stays in the env file", () => {
 		expect(y.services["box-alex"].environment).toEqual({
 			...boxEnv("alex"),
 			FASTMAIL_MCP_URL: "http://fastmail:8080/mcp",
@@ -672,6 +672,7 @@ describe("whatsapp (opt-in)", () => {
 			...boxEnv("alex"),
 			HOME_PROXY: "http://home-proxy:8888",
 			WHATSAPP_MCP_URL: "http://whatsapp:8080/mcp",
+			CHAMBERBOX_MCP_SERVERS: "whatsapp",
 		});
 		expect(y.services["box-alex"].volumes).toContain("whatsapp-alex-media:/workspace/whatsapp/media");
 		expect(y.services["box-ana-m"].environment).toEqual(boxEnv("ana-m"));
@@ -773,6 +774,7 @@ describe("whatsapp: more numbers in one box", () => {
 			...boxEnv("alex"),
 			WHATSAPP_MCP_URL: "http://whatsapp:8080/mcp",
 			WHATSAPP_BOT_MCP_URL: "http://whatsapp-bot:8080/mcp",
+			CHAMBERBOX_MCP_SERVERS: "whatsapp whatsapp-bot",
 		});
 		expect(box.volumes).toEqual(
 			expect.arrayContaining([
@@ -781,7 +783,11 @@ describe("whatsapp: more numbers in one box", () => {
 			]),
 		);
 		const ana = y.services["box-ana-m"];
-		expect(ana.environment).toEqual({ ...boxEnv("ana-m"), WHATSAPP_MCP_URL: "http://whatsapp:8080/mcp" });
+		expect(ana.environment).toEqual({
+			...boxEnv("ana-m"),
+			WHATSAPP_MCP_URL: "http://whatsapp:8080/mcp",
+			CHAMBERBOX_MCP_SERVERS: "whatsapp",
+		});
 		expect(JSON.stringify(ana)).not.toContain("bot");
 		expect(membersOf(y, "box-ana-m")).toEqual(["box-ana-m", "caddy", "stt", "whatsapp-ana-m"]);
 	});
@@ -804,7 +810,7 @@ describe("fastmail (opt-in)", () => {
 		expect(Object.keys(y.services).filter((n) => n.startsWith("fastmail-"))).toEqual(["fastmail-alex"]);
 		expect(y.services["box-alex"].environment.FASTMAIL_MCP_URL).toBe("http://fastmail:8080/mcp");
 		expect(y.services["box-alex"].environment.WHATSAPP_MCP_URL).toBe("http://whatsapp:8080/mcp");
-		expect(y.services["box-alex"].environment.CHAMBERBOX_MCP_SERVERS).toBe("fastmail");
+		expect(y.services["box-alex"].environment.CHAMBERBOX_MCP_SERVERS).toBe("whatsapp fastmail");
 		expect(JSON.stringify(y.services["box-ana-m"])).not.toContain("fastmail");
 	});
 	test("the gate is reachable from its own box only, holds no volume, publishes nothing", () => {

@@ -11,3 +11,6 @@
 !link-agent.mjs
 !agent-sync.mjs
 !github_known_hosts
+!whatsapp-extension.mjs
+!extensions
+extensions/**/*.ts

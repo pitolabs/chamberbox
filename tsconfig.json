@@ -7,7 +7,14 @@
 		"noUncheckedIndexedAccess": true,
 		"skipLibCheck": true,
 		"noEmit": true,
-		"types": ["bun"]
+		"types": ["bun"],
+		"allowJs": true
 	},
-	"include": ["scripts/*.ts", "test/*.ts"]
+	"include": [
+		"scripts/*.ts",
+		"test/*.ts",
+		"test/fixtures/*.ts",
+		"box/extensions/*/panel/*.ts",
+		"box/extensions/*/service/*.ts"
+	]
 }

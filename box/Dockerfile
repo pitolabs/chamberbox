@@ -27,7 +27,10 @@ RUN set -eux; \
     groupadd -g 1000 box; \
     useradd -M -u 1000 -g 1000 -d /home/box -s /bin/bash box; \
     mkdir -p /home/box/.config/opencode /workspace; \
-    chown -R box:box /home/box /workspace
+    chown -R box:box /home/box /workspace; \
+    mkdir -p /run/chamberbox; \
+    chown box:box /run/chamberbox; \
+    chmod 0700 /run/chamberbox
 
 COPY entrypoint.sh /usr/local/bin/chamberbox-entrypoint
 COPY github-login.sh /usr/local/bin/chamberbox-github-login
@@ -35,13 +38,15 @@ COPY whatsapp.py /usr/local/bin/chamberbox-whatsapp
 COPY transcribe.sh /usr/local/bin/chamberbox-transcribe
 # agent-sync.mjs and github_known_hosts run in the host's agent-sync service (same image, /srv/agent its volume);
 # link-agent.mjs runs in every box.
-COPY seed-actions.py seed-voice.py link-agent.mjs agent-sync.mjs github_known_hosts /usr/local/lib/chamberbox/
+COPY seed-actions.py seed-voice.py link-agent.mjs agent-sync.mjs github_known_hosts whatsapp-extension.mjs /usr/local/lib/chamberbox/
+# The WhatsApp extension, installed from this folder by whatsapp-extension.mjs (built bundles only, no sources).
+COPY extensions/whatsapp /usr/local/share/chamberbox/extensions/whatsapp
 COPY opencode.json retired-models.json project-actions.json /etc/chamberbox/
 RUN chmod 0755 /usr/local/bin/chamberbox-entrypoint /usr/local/bin/chamberbox-github-login \
       /usr/local/bin/chamberbox-whatsapp /usr/local/bin/chamberbox-transcribe \
     && chmod 0644 /usr/local/lib/chamberbox/seed-actions.py /usr/local/lib/chamberbox/seed-voice.py \
       /usr/local/lib/chamberbox/link-agent.mjs /usr/local/lib/chamberbox/agent-sync.mjs \
-      /usr/local/lib/chamberbox/github_known_hosts \
+      /usr/local/lib/chamberbox/github_known_hosts /usr/local/lib/chamberbox/whatsapp-extension.mjs \
       /etc/chamberbox/opencode.json /etc/chamberbox/retired-models.json /etc/chamberbox/project-actions.json
 
 # The box listens on its private network, reachable only by Caddy, which admits only the box's owner

@@ -1,0 +1,32 @@
+{
+	"name": "chamberbox-whatsapp",
+	"version": "1.0.0",
+	"private": true,
+	"type": "module",
+	"openchamber": {
+		"apiVersion": 1,
+		"engines": {
+			"openchamber": ">=2.9.0"
+		},
+		"id": "chamberbox-whatsapp",
+		"name": "WhatsApp",
+		"icon": "whatsapp",
+		"contributes": {
+			"panel": {
+				"entry": "panel/index.html",
+				"mobile": true
+			},
+			"service": {
+				"entry": "service/main.js",
+				"runtime": "host",
+				"keepRunning": true,
+				"permissions": {
+					"exec": [
+						"qrencode"
+					]
+				}
+			},
+			"skills": "skills"
+		}
+	}
+}
