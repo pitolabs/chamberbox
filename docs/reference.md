@@ -84,10 +84,11 @@ Subnets, inside the host firewall's 172.31.128.0/17: edge `.128`, boxes `.129`-`
 ## Box environment
 
 User `box` (uid 1000), home `/home/box` and `/workspace` on volumes; agent files read-only at `/etc/chamberbox/agent`.
-Commands: `chamberbox-github-login`, `chamberbox-whatsapp`, `chamberbox-transcribe`. Variables:
+Commands: `chamberbox-transcribe`. Files: `/run/chamberbox/whatsapp.json` (the WhatsApp numbers and gate tokens for the
+extension's service, 0600, not on a volume). Variables:
 `OPENCHAMBER_LAN_URL`, `CHAMBERBOX_STT_URL`, `CHAMBERBOX_STT_TOKEN`, `CHAMBERBOX_MODEL_KEY_ENV`, `<model.keyEnv>`,
-`CHAMBERBOX_MCP_SERVERS`,
-`WHATSAPP[_<ACCOUNT>]_MCP_URL` / `_TOKEN`, `FASTMAIL_MCP_URL` / `_TOKEN`, `<NAME>_MCP_URL` / `_TOKEN`, `HOME_PROXY`.
+`CHAMBERBOX_MCP_SERVERS`, `WHATSAPP[_<ACCOUNT>]_MCP_URL` / `_TOKEN`, `FASTMAIL_MCP_URL` / `_TOKEN`, `<NAME>_MCP_URL` /
+`_TOKEN`, `HOME_PROXY`.
 
 ## Repository
 
@@ -99,7 +100,7 @@ Commands: `chamberbox-github-login`, `chamberbox-whatsapp`, `chamberbox-transcri
 |`deploy.sh`, `render-secrets.sh`|laptop-side deploy; host-side secret rendering (fails closed)|
 |`host-firewall.sh`, `backup.sh`|box-to-host block; nightly restic backup|
 |`verify.sh`, `test/box-probe.sh`|acceptance against the live host|
-|`box/`|box image: Dockerfile, entrypoint, agent-sync and link-agent, project actions, voice seeding, example OpenCode config|
+|`box/`|box image: Dockerfile, entrypoint, agent-sync and link-agent, the WhatsApp extension (`extensions/whatsapp`, `whatsapp-extension.mjs`), voice seeding, example OpenCode config|
 |`whatsapp/`, `fastmail/`|gate images|
 |`stt/`|speech-to-text image, vocabulary, tests, decision log, evaluation|
 |`oauth2-proxy/oauth2-proxy.cfg`|Google provider in forward_auth mode|

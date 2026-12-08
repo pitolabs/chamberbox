@@ -105,10 +105,18 @@ fi
 # Dictation through the shared speech-to-text (stt): set once, the key kept current; a developer's own choice stays.
 python3 /usr/local/lib/chamberbox/seed-voice.py || echo "chamberbox: WARNING could not set up OpenChamber dictation" >&2
 
-# OpenChamber project actions (GitHub login). A project opened later gets them on the next pass, so re-run
-# for a while in the background; each pass changes nothing once every project has them.
-python3 /usr/local/lib/chamberbox/seed-actions.py || echo "chamberbox: WARNING could not seed project actions" >&2
-(for _ in $(seq 1 40); do sleep 30; python3 /usr/local/lib/chamberbox/seed-actions.py >/dev/null 2>&1 || true; done) &
+# Project actions earlier images seeded (ids chamberbox-*) are gone: GitHub is connected in OpenChamber, WhatsApp
+# is its extension. OpenChamber is not running yet, so nothing else writes these files.
+for f in "$HOME"/.config/openchamber/projects/*.json; do
+	[ -f "$f" ] || continue
+	jq -e '(.projectActions | type) == "array" and any(.projectActions[]; (.id? // "" | tostring) | startswith("chamberbox-"))' "$f" >/dev/null 2>&1 || continue
+	if jq '.projectActions |= map(select(((.id? // "" | tostring) | startswith("chamberbox-")) | not))' "$f" > "$f.tmp"; then
+		mv "$f.tmp" "$f"
+		echo "chamberbox: removed retired project actions from $f" >&2
+	else
+		rm -f "$f.tmp"
+	fi
+done
 
 # Agent instructions and shared skills: the host's agent-sync service keeps them in /etc/chamberbox/agent (read-only
 # here); this only links OpenCode's paths to them. The box does not wait for agent-sync (GitHub down must not keep

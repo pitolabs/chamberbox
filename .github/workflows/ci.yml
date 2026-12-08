@@ -170,6 +170,8 @@ jobs:
           retry 'curl -sf -X POST -H "Content-Type: application/json" -d "{\"method\":\"GET\",\"path\":\"/numbers\"}" http://127.0.0.1:3000/api/guests/chamberbox-whatsapp/service/request | jq -e ".status == 200 and (.body | fromjson | .numbers | length == 1 and .[0].account == \"main\" and .[0].linked == false and (.[0] | has(\"error\")) and (.[0] | has(\"token\") | not))" >/dev/null'
           retry 'curl -sf http://127.0.0.1:3000/api/skill | jq -e "[.data[].id] | index(\"chamberbox-whatsapp\")" >/dev/null'
           docker exec box jq -e '.mcp.servers.whatsapp.url == "{env:WHATSAPP_MCP_URL}" and ([.permissions[] | select(.action | test("_whatsapp_send$"))] == [{"action":"whatsapp_whatsapp_send","resource":"*","effect":"allow"}]) and (has("permission") | not)' /home/box/.config/opencode/opencode.json
+          # The retired chamberbox project action is gone; the developer's own stays.
+          docker exec box jq -e '[.projectActions[].id] == ["mine"]' /home/box/.config/openchamber/projects/path_L2hvbWUvYm94.json
           docker logs agent-sync 2>&1 | tail -5
           docker exec box sh -c "$linked && ! touch /etc/chamberbox/agent/AGENTS.md 2>/dev/null"
           docker logs box 2>&1 | tail -20

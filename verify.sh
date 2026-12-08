@@ -172,9 +172,9 @@ for d in $DEVS; do
   # No -m: this is the box's default model.
   reply=$(dc "exec -T box-$d sh -c 'cd /workspace && timeout 120 opencode run --standalone \"Reply with the single word CHAMBERBOX_MODEL_OK and nothing else.\" </dev/null'" </dev/null 2>&1)
   if grep -q CHAMBERBOX_MODEL_OK <<<"$reply"; then pass "box-$d: model reply from the box's default model"; else fail "box-$d: model call: ${reply: -300}"; fi
-  # OpenChamber's per-project file for /home/box is path_ + base64url("/home/box") without padding.
-  act=$(dc "exec -T box-$d sh -c 'command -v chamberbox-github-login >/dev/null && jq -r \"[.projectActions[]?|select(.id==\\\"chamberbox-github-login\\\")]|length\" /home/box/.config/openchamber/projects/path_L2hvbWUvYm94.json'" </dev/null 2>&1)
-  if [[ $act == 1 ]]; then pass "box-$d: OpenChamber 'GitHub login' action installed"; else fail "box-$d: GitHub login action missing ($act)"; fi
+  # Project actions earlier images seeded (ids chamberbox-*): the entrypoint removes them from every project file.
+  act=$(dc "exec -T box-$d sh -c 'cat /home/box/.config/openchamber/projects/*.json 2>/dev/null | jq -s \"[.[].projectActions[]? | select((.id // \\\"\\\") | tostring | startswith(\\\"chamberbox-\\\"))] | length\"'" </dev/null 2>&1)
+  if [[ $act == 0 ]]; then pass "box-$d: no retired project action"; else fail "box-$d: retired project actions left: ${act:0:200}"; fi
   # Models the template no longer seeds (box/retired-models.json): the entrypoint replaces them in existing configs.
   retired=$(dc "exec -T box-$d jq -r --argjson r '$(jq -c 'keys' "$HERE/box/retired-models.json")' '[(.providers // {} | to_entries[] | .key as \$p | .value.models // {} | keys[] | \"\(\$p)/\(.)\"), .model, .small_model] | map(select(. as \$m | \$r | index(\$m))) | join(\" \")' /home/box/.config/opencode/opencode.json" </dev/null 2>&1)
   if [[ -z $retired ]]; then pass "box-$d: no retired model in OpenCode config"; else fail "box-$d: retired model still configured: $retired"; fi

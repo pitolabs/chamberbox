@@ -56,6 +56,46 @@ chosen by the eval in `stt/README.md`, not by "newest".
 
 Proof: `test/static.sh` ("retired models"), then a site's verify ("no retired model").
 
+## OpenChamber answers to the box's own host only: `OPENCHAMBER_LAN_URL`
+
+Since 2.9.0 OpenChamber without a UI password refuses (403) any request whose `Host` is not localhost, an IP
+address, a private name or the host of `OPENCHAMBER_LAN_URL`. Boxes have no UI password (the login is Caddy's), so
+`scripts/render.ts` sets `OPENCHAMBER_LAN_URL: https://<dev>.<domain>` on every box. A change to how a box is
+reached (another host name, a second domain) changes that value in the same commit.
+
+Proof: CI's `box-image` job (200 for the box's host, 403 for another), a site's verify ("answers on its own host
+only").
+
+## OpenChamber bundles its OpenCode; the SDK is its contract
+
+`@openchamber/web` ships an OpenCode server (`build/opencode-server`, version in its `assets/manifest.json`), and
+`@openchamber/sdk` has the version of the OpenChamber it describes. `OPENCODE_VERSION` in `versions.env` is that
+bundled version and `@openchamber/sdk` in `package.json` is `OPENCHAMBER_VERSION`: the three move in one commit,
+and Renovate leaves the SDK alone (`renovate.json`). After moving them: `bun run build:extensions`, and commit the
+bundles.
+
+Proof: `test/static.sh` ("SDK and extension follow OpenChamber"), CI's `box-image` job, `bun run test`.
+
+## The WhatsApp extension: `box/extensions/whatsapp`
+
+Pairing and link status are an OpenChamber extension the image ships at
+`/usr/local/share/chamberbox/extensions/whatsapp`: a panel (`panel/`), a local service (`service/`) and a skill
+(`skills/chamberbox-whatsapp/`). `box/whatsapp-extension.mjs`, run by the entrypoint, writes the numbers and their
+gate tokens to `/run/chamberbox/whatsapp.json` (0600, outside every volume, so never in a backup), then installs
+and approves the extension through OpenChamber's own API on loopback, or removes it when the box has no number.
+
+- The service gets no box environment (OpenChamber passes extensions an allowlist): that file is its only source of
+  tokens. Its answers to the panel never carry a URL or a token.
+- `panel/main.js` and `service/main.js` are build output, committed: OpenChamber never compiles, and the image has
+  no bundler. After editing `panel/main.ts` or `service/main.ts`: `bun run build:extensions`.
+- The agent's tools are still the gate's MCP servers, which the entrypoint adds from `CHAMBERBOX_MCP_SERVERS`
+  (`scripts/render.ts` lists the WhatsApp ones first), with one `permissions` rule that makes every send ask.
+- A package version that asks for a new capability is approved by the same script at the next start; nothing else
+  grants capabilities.
+
+Proof: `bun run test` (`test/whatsapp-extension.test.ts`), CI's `box-image` job, a site's verify ("WhatsApp
+extension").
+
 ## The box's agent instructions: agent-sync on the host, read-only in every box
 
 The `agent-sync` service (`box/agent-sync.mjs`, in `scripts/render.ts`) is the only thing that reads GitHub for them:

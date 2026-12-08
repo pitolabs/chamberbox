@@ -24,8 +24,9 @@ on one Docker host.
   others; any OpenAI-compatible gateway works.
 - 🎙️ **Speech-to-text built in**: one shared Parakeet v3 container on CPU for dictation and voice notes in 25 languages,
   with an optional LLM pass that fixes your team's jargon.
-- 🛡️ **Gated integrations (opt-in)**: the developer's own WhatsApp (linked device) and Fastmail through allowlist gates
-  that refuse deletes and admin actions; MCP servers and volumes from other projects on the host.
+- 🛡️ **Gated integrations (opt-in)**: the developer's own WhatsApp (linked device, paired from a panel in OpenChamber)
+  and Fastmail through allowlist gates that refuse deletes and admin actions; MCP servers and volumes from other
+  projects on the host.
 - 🧠 **Shared agent instructions**: one service keeps your instructions and skills repositories current and mounts them
   read-only in every box.
 - 🌐 **Owns the edge or sits behind one**: Caddy on 80/443 with automatic HTTPS, or `front` mode behind a proxy that
@@ -77,9 +78,9 @@ CHAMBERBOX_ENV_FILE=~/acme.env scripts/site.sh ../acmebox app      # deploy
 scripts/site.sh ../acmebox verify                                # prove it, against the live host
 ```
 
-Then open `https://alex.box.example.com`, sign in, and run the **GitHub login** project action. Your site also
-provides the boxes' OpenCode config (`box/opencode.json`, pointing at your model gateway with `{env:MODEL_API_KEY}`);
-the guide shows how a site pins a commit of chamberbox so upgrades are one reviewed change.
+Then open `https://alex.box.example.com`, sign in, and connect GitHub on OpenChamber's Integrations card. Your site
+also provides the boxes' OpenCode config (`box/opencode.json`, pointing at your model gateway with
+`{env:MODEL_API_KEY}`); the guide shows how a site pins a commit of chamberbox so upgrades are one reviewed change.
 
 ## 📚 Learn more
 

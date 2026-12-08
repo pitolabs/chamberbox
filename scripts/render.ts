@@ -36,6 +36,7 @@
 // listens on 127.0.0.1. Downloaded media land in whatsapp-<dev>-media, which the box mounts at /workspace/whatsapp/media.
 // More numbers ("whatsappAccounts": ["bot"]): each gets its own bridge whatsapp-<dev>-<account> (own GOWA credential,
 // gate token, session and media volumes), alias whatsapp-<account>, media at /workspace/whatsapp/<account>/media.
+// The box-side pairing is the extension in box/extensions/whatsapp.
 //
 // Fastmail (opt-in per developer, "fastmail": true): fastmail-<dev> holds the developer's Fastmail MCP API token and
 // is the box's only way to https://api.fastmail.com/mcp. Its gate (:8080, the box's token) forwards read and draft

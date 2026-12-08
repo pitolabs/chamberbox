@@ -56,8 +56,8 @@ browser sign-in is the one manual step.
   deploy. The wildcard DNS covers the host; Caddy (or the front) gets the certificate on the first request.
 - **Remove:** delete the entry and deploy (the container and env files go); `docker volume rm <name>_box-<dev>-home
   <name>_box-<dev>-workspace` on the host once the backup is no longer needed; revoke the model key.
-- **First use:** sign in, run the **GitHub login** project action (device flow; the token stays in the box's home
-  volume and git uses it for `github.com`), clone repositories into `/workspace`.
+- **First use:** sign in, connect GitHub on OpenChamber's card (Settings → Integrations → GitHub: a device code), make
+  it the Git identity (Settings → Git, Auth method Account), clone repositories into `/workspace`.
 
 Models: the site's `box/opencode.json` is copied into a box on its first start (the developer's edits are kept). A
 model leaving the template goes into `box/retired-models.json` with its replacement; the entrypoint migrates every box.
@@ -89,9 +89,11 @@ linked device through [GOWA](https://github.com/aldinokemal/go-whatsapp-web-mult
 own token, `POST /mcp` only, and only read, search, media download, react, mark read, send (each send asks), group info
 and pairing. Deleting, group admin, joining or leaving groups, scheduled sends and logout are refused and hidden. The
 session lives in a volume only the bridge mounts and is never backed up (re-pairing takes a minute). First use: the
-**WhatsApp** project action shows a QR code (`chamberbox-whatsapp --code` pairs with a code instead). The phone shows
-the device as `site.json` `title`. Risks: unofficial clients are against WhatsApp's terms; messages an agent reads can
-carry instructions, so keep sends on "ask".
+**WhatsApp** panel on OpenChamber's rail (an extension the image installs for developers with a number) shows each
+number and pairs it with a QR code or an 8-character code typed on the phone; its card in Settings → Extensions says
+when a number lost its link. A developer who does not want the panel pauses it there (removing it lasts until the box
+restarts). The phone shows the device as `site.json` `title`. Risks: unofficial clients are against WhatsApp's terms;
+messages an agent reads can carry instructions, so keep sends on "ask".
 
 **Fastmail** (`"fastmail": true`, token under `env.fastmailToken`): read, draft and archive through Fastmail's MCP
 server, behind `fastmail/gate.py`, which holds the API token (type MCP, scopes Read data + Make changes) and refuses
