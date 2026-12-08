@@ -180,9 +180,9 @@ for d in $DEVS; do
   if [[ -z $retired ]]; then pass "box-$d: no retired model in OpenCode config"; else fail "box-$d: retired model still configured: $retired"; fi
   # Agent instructions and shared skills (written by agent-sync): linked from the read-only /etc/chamberbox/agent by
   # box/link-agent.mjs; the box cannot change them. The skills link is the first skill agent-sync cloned, and OpenCode
-  # itself lists it.
-  ai=$(dc "exec -T box-$d sh -c 'k=\$(ls /etc/chamberbox/agent/shared/skills | head -n 1); test \"\$(readlink /home/box/.config/opencode/AGENTS.md)\" = /etc/chamberbox/agent/AGENTS.md && test -n \"\$k\" && test -L /home/box/.config/opencode/skills/\$k && echo linked; curl -sf http://127.0.0.1:3000/api/skill | jq -e --arg k \"\$k\" \"[.data[].id] | index(\\\$k)\" >/dev/null && echo listed; touch /etc/chamberbox/agent/AGENTS.md 2>/dev/null || echo read-only'" </dev/null 2>&1 | tr '\n' ' ')
-  if [[ $ai == "linked listed read-only " ]]; then pass "box-$d: agent instructions and skills linked, read-only, and OpenCode lists a shared skill"; else fail "box-$d: agent instructions: ${ai: -200} (agent-sync logs: docker compose logs agent-sync)"; fi
+  # itself lists it (its first listing after a start can be empty, so ask a few times).
+  ai=$(dc "exec -T box-$d sh -c 'k=\$(ls /etc/chamberbox/agent/shared/skills | head -n 1); test \"\$(readlink /home/box/.config/opencode/AGENTS.md)\" = /etc/chamberbox/agent/AGENTS.md && test -n \"\$k\" && test -L /home/box/.config/opencode/skills/\$k && echo linked; for i in 1 2 3 4 5; do curl -sf http://127.0.0.1:3000/api/skill | jq -e --arg k \"\$k\" \"[.data[].id] | index(\\\$k)\" >/dev/null && { echo listed; break; }; sleep 2; done; touch /etc/chamberbox/agent/AGENTS.md 2>/dev/null || echo read-only'" </dev/null 2>&1 | tr '\n' ' ')
+  if [[ $ai == "linked listed read-only " ]]; then pass "box-$d: agent instructions and skills linked, read-only, and OpenCode lists a shared skill"; else fail "box-$d: agent instructions: '${ai:0:200}' (want 'linked listed read-only'; agent-sync logs: docker compose logs agent-sync)"; fi
 done
 
 echo "== isolation"
