@@ -135,11 +135,11 @@ export interface Developer {
 export const CADDY_IMAGE =
 	"caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0";
 export const TAILSCALE_IMAGE =
-	"tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4";
+	"tailscale/tailscale:v1.106.4@sha256:f35eb2bb8142b452a8f3bd04b163406200c3a28cb11437b539efdec9bad23a9c";
 export const OAUTH2_PROXY_IMAGE =
 	"quay.io/oauth2-proxy/oauth2-proxy:v7.15.5@sha256:8498b0d0ef0a7b29686414000a08aee467f02d0299c9ed1e006a8f33fc017916";
 export const SOCAT_IMAGE =
-	"alpine/socat:1.8.1.3@sha256:5aa280c6fc5bee94dbd2bbdf2a58d30f50396eaa110be84b03636945b157ae68";
+	"alpine/socat:1.8.1.3@sha256:0e7fa20211dba39c1759e602901c4b0121a17ab626cdce7f2c001ad73a5f6771";
 export const HOME_PROXY_URL = "http://home-proxy:8888";
 const WHATSAPP_ACCOUNT = /^[a-z][a-z0-9]{1,15}$/;
 const MAX_WHATSAPP_ACCOUNTS = 4;

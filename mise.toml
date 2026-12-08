@@ -2,10 +2,10 @@
 # download against mise.lock; Renovate bumps the versions. Run a check with `mise run check:<name>`.
 [tools]
 "aqua:gitleaks/gitleaks" = "8.30.1"
-"aqua:jdx/jactionlint" = "2.6.0"
+"aqua:jdx/jactionlint" = "2.7.1"
 "aqua:zizmorcore/zizmor" = "1.33.1"
 "aqua:google/osv-scanner" = "2.7.1"
-"aqua:koalaman/shellcheck" = "0.11.0"
+"aqua:koalaman/shellcheck" = "0.12.0"
 
 [tasks."check:secrets"]
 description = "Secrets anywhere in the history (gitleaks; .gitleaks.toml adds rules when present)"
