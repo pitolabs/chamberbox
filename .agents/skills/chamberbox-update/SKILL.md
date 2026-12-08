@@ -56,6 +56,11 @@ flags, config renames and minimum runtimes. Known traps:
   Pin new files by revision + sha256 (`curl -sL .../resolve/<rev>/<file> | shasum -a 256`).
 - **Tailscale, socat:** the relay runs `socat` as uid 65534 read-only from `/bin/sh`; check the entrypoint and user did
   not change (`imagetools inspect --format '{{json .Image}}'`).
+- **OpenChamber bundles OpenCode.** `OPENCODE_VERSION` is not the newest `@opencode/cli`: it is the version in
+  `@openchamber/web`'s `build/opencode-server/assets/manifest.json` (`npm pack @openchamber/web@<v>`, then read it).
+  CI's `box-image` job fails when they differ.
+- **OpenChamber's host guard.** Read the release notes for changes to which `Host` a passwordless server answers;
+  boxes rely on `OPENCHAMBER_LAN_URL` (`AGENTS.md`).
 
 ## 3. Bump
 
