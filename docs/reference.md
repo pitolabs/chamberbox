@@ -85,7 +85,8 @@ Subnets, inside the host firewall's 172.31.128.0/17: edge `.128`, boxes `.129`-`
 
 User `box` (uid 1000), home `/home/box` and `/workspace` on volumes; agent files read-only at `/etc/chamberbox/agent`.
 Commands: `chamberbox-github-login`, `chamberbox-whatsapp`, `chamberbox-transcribe`. Variables:
-`CHAMBERBOX_STT_URL`, `CHAMBERBOX_STT_TOKEN`, `CHAMBERBOX_MODEL_KEY_ENV`, `<model.keyEnv>`, `CHAMBERBOX_MCP_SERVERS`,
+`OPENCHAMBER_LAN_URL`, `CHAMBERBOX_STT_URL`, `CHAMBERBOX_STT_TOKEN`, `CHAMBERBOX_MODEL_KEY_ENV`, `<model.keyEnv>`,
+`CHAMBERBOX_MCP_SERVERS`,
 `WHATSAPP[_<ACCOUNT>]_MCP_URL` / `_TOKEN`, `FASTMAIL_MCP_URL` / `_TOKEN`, `<NAME>_MCP_URL` / `_TOKEN`, `HOME_PROXY`.
 
 ## Repository

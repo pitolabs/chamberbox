@@ -168,3 +168,4 @@ Versions live in `versions.env`, `box/Dockerfile` (OpenChamber, OpenCode, base d
 `stt/` (base digest, the `stt` dependency group with hashes in `uv.lock`, model revisions + sha256 in
 `fetch-models.py`); `test/static.sh` fails when they disagree. Renovate bumps them here; a site picks them up by moving
 its pin and deploying. State is on volumes, so containers are recreated freely; self-update is off in the image.
+OpenChamber bundles its OpenCode: `OPENCODE_VERSION` is the version in its `build/opencode-server/assets/manifest.json`.

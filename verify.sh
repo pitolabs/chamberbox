@@ -161,8 +161,13 @@ for d in $DEVS; do
   if [[ $st == healthy ]]; then pass "box-$d healthy"; else fail "box-$d health '$st'"; fi
   v=$(dc "exec -T box-$d sh -c 'opencode --version; openchamber --version'" 2>&1 | tr '\n' ' ')
   if [[ $v == *"v$OPENCODE_VERSION"*"$OPENCHAMBER_VERSION"* ]]; then pass "box-$d: OpenCode $OPENCODE_VERSION + OpenChamber $OPENCHAMBER_VERSION ($v)"; else fail "box-$d versions: $v (want v$OPENCODE_VERSION, $OPENCHAMBER_VERSION)"; fi
+  b=$(dc "exec -T box-$d sh -c 'jq -r .version \"\$(npm root -g)/@openchamber/web/build/opencode-server/assets/manifest.json\"'" </dev/null 2>&1)
+  if [[ $b == "$OPENCODE_VERSION" ]]; then pass "box-$d: OpenChamber bundles OpenCode $OPENCODE_VERSION"; else fail "box-$d: OpenChamber bundles OpenCode '${b:0:200}' (want $OPENCODE_VERSION)"; fi
   h=$(dc "exec -T box-$d curl -sf http://127.0.0.1:3000/health")
   if jq -e '.isOpenCodeReady == true and .openCodeRunning == true' <<<"$h" >/dev/null 2>&1; then pass "box-$d: OpenChamber reports OpenCode ready"; else fail "box-$d: health ${h:0:200}"; fi
+  # OpenChamber's host guard: the box's own host (OPENCHAMBER_LAN_URL) answers, any other is refused.
+  hc=$(dc "exec -T box-$d sh -c 'for h in $d.$DOMAIN other.example.com; do curl -s -o /dev/null -w \"%{http_code} \" -H \"Host: \$h\" http://127.0.0.1:3000/health; done'" </dev/null 2>&1)
+  if [[ $hc == "200 403 " ]]; then pass "box-$d: answers on its own host only"; else fail "box-$d: host guard '${hc:0:200}' (want 200 for $d.$DOMAIN, 403 for another host)"; fi
   # stdin closed: `opencode run` otherwise waits for more prompt text on an open pipe and never answers.
   # No -m: this is the box's default model.
   reply=$(dc "exec -T box-$d sh -c 'cd /workspace && timeout 120 opencode run --standalone \"Reply with the single word CHAMBERBOX_MODEL_OK and nothing else.\" </dev/null'" </dev/null 2>&1)
@@ -174,9 +179,10 @@ for d in $DEVS; do
   retired=$(dc "exec -T box-$d jq -r --argjson r '$(jq -c 'keys' "$HERE/box/retired-models.json")' '[(.providers // {} | to_entries[] | .key as \$p | .value.models // {} | keys[] | \"\(\$p)/\(.)\"), .model, .small_model] | map(select(. as \$m | \$r | index(\$m))) | join(\" \")' /home/box/.config/opencode/opencode.json" </dev/null 2>&1)
   if [[ -z $retired ]]; then pass "box-$d: no retired model in OpenCode config"; else fail "box-$d: retired model still configured: $retired"; fi
   # Agent instructions and shared skills (written by agent-sync): linked from the read-only /etc/chamberbox/agent by
-  # box/link-agent.mjs; the box cannot change them. The skills link is the first skill agent-sync cloned.
-  ai=$(dc "exec -T box-$d sh -c 'k=\$(ls /etc/chamberbox/agent/shared/skills | head -n 1); test \"\$(readlink /home/box/.config/opencode/AGENTS.md)\" = /etc/chamberbox/agent/AGENTS.md && test -n \"\$k\" && test -L /home/box/.config/opencode/skills/\$k && echo linked; touch /etc/chamberbox/agent/AGENTS.md 2>/dev/null || echo read-only'" </dev/null 2>&1 | tr '\n' ' ')
-  if [[ $ai == "linked read-only " ]]; then pass "box-$d: agent instructions and skills linked, read-only"; else fail "box-$d: agent instructions: ${ai: -200} (agent-sync logs: docker compose logs agent-sync)"; fi
+  # box/link-agent.mjs; the box cannot change them. The skills link is the first skill agent-sync cloned, and OpenCode
+  # itself lists it.
+  ai=$(dc "exec -T box-$d sh -c 'k=\$(ls /etc/chamberbox/agent/shared/skills | head -n 1); test \"\$(readlink /home/box/.config/opencode/AGENTS.md)\" = /etc/chamberbox/agent/AGENTS.md && test -n \"\$k\" && test -L /home/box/.config/opencode/skills/\$k && echo linked; curl -sf http://127.0.0.1:3000/api/skill | jq -e --arg k \"\$k\" \"[.data[].id] | index(\\\$k)\" >/dev/null && echo listed; touch /etc/chamberbox/agent/AGENTS.md 2>/dev/null || echo read-only'" </dev/null 2>&1 | tr '\n' ' ')
+  if [[ $ai == "linked listed read-only " ]]; then pass "box-$d: agent instructions and skills linked, read-only, and OpenCode lists a shared skill"; else fail "box-$d: agent instructions: ${ai: -200} (agent-sync logs: docker compose logs agent-sync)"; fi
 done
 
 echo "== isolation"

@@ -41,12 +41,14 @@ const siteWith = (extra: Record<string, unknown>) => validateSite({ ...RAW_SITE,
 const S = "/etc/testbox/secrets";
 const HOST = (d: string) => `${d}.box.example.com`;
 
-// Every box's environment carries the shared speech-to-text settings and the model key's name; opt-ins add to them.
-const BOX_ENV = {
+// Every box's environment carries its own public host, the shared speech-to-text settings and the model key's name;
+// opt-ins add to them.
+const boxEnv = (name: string) => ({
+	OPENCHAMBER_LAN_URL: `https://${HOST(name)}`,
 	CHAMBERBOX_STT_URL: "http://stt:8000/v1",
 	OPENCHAMBER_ALLOW_REMOTE_OPENAI_COMPAT_URLS: "true",
 	CHAMBERBOX_MODEL_KEY_ENV: "MODEL_API_KEY",
-};
+});
 const devs = validate(
 	[
 		{ name: "alex", email: "alex@example.com" },
@@ -488,9 +490,9 @@ describe("speech-to-text (every box)", () => {
 		expect(stt.ports).toBeUndefined();
 		expect(Object.keys(y.services).filter((n) => n.startsWith("stt"))).toEqual(["stt"]);
 	});
-	test("every box gets the URL and OpenChamber's remote-server switch, the token only through its env file", () => {
-		for (const d of devs) expect(y.services[`box-${d.name}`].environment).toEqual(BOX_ENV);
-		expect(STT_URL).toBe(BOX_ENV.CHAMBERBOX_STT_URL);
+	test("every box gets its own public host, the speech-to-text URL and OpenChamber's remote-server switch, the token only through its env file", () => {
+		for (const d of devs) expect(y.services[`box-${d.name}`].environment).toEqual(boxEnv(d.name));
+		expect(STT_URL).toBe(boxEnv("alex").CHAMBERBOX_STT_URL);
 		expect(stt.env_file).toEqual([`${S}/stt.env`]);
 		expect(renderCompose(site, devs)).not.toMatch(/CHAMBERBOX_STT_TOKEN[A-Z_]*=/);
 	});
@@ -585,12 +587,12 @@ describe("mcp (opt-in)", () => {
 	});
 	test("the box gets the URL in compose and the server list, Fastmail first; the token stays in the env file", () => {
 		expect(y.services["box-alex"].environment).toEqual({
-			...BOX_ENV,
+			...boxEnv("alex"),
 			FASTMAIL_MCP_URL: "http://fastmail:8080/mcp",
 			NOTES_MCP_URL: "http://notes:8080/mcp",
 			CHAMBERBOX_MCP_SERVERS: "fastmail notes",
 		});
-		expect(y.services["box-ana-m"].environment).toEqual(BOX_ENV);
+		expect(y.services["box-ana-m"].environment).toEqual(boxEnv("ana-m"));
 		expect(rendered).not.toContain("NOTES_MCP_TOKEN=");
 	});
 	test("no service is generated for it: the serving container joins from its own project", () => {
@@ -618,8 +620,8 @@ describe("home proxy (opt-in)", () => {
 				.filter((n) => /^(ts-proxy|proxy-relay)-/.test(n))
 				.sort(),
 		).toEqual(["proxy-relay-alex", "ts-proxy-alex"]);
-		expect(y.services["box-alex"].environment).toEqual({ ...BOX_ENV, HOME_PROXY: "http://home-proxy:8888" });
-		expect(y.services["box-ana-m"].environment).toEqual(BOX_ENV);
+		expect(y.services["box-alex"].environment).toEqual({ ...boxEnv("alex"), HOME_PROXY: "http://home-proxy:8888" });
+		expect(y.services["box-ana-m"].environment).toEqual(boxEnv("ana-m"));
 	});
 	test("the proxy node is a separate tailnet identity named after the site, reachable from its box only", () => {
 		const ts = y.services["ts-proxy-alex"];
@@ -667,12 +669,12 @@ describe("whatsapp (opt-in)", () => {
 	test("only the opted-in developer gets the bridge, the MCP URL and the media mount", () => {
 		expect(Object.keys(y.services).filter((n) => n.startsWith("whatsapp-"))).toEqual(["whatsapp-alex"]);
 		expect(y.services["box-alex"].environment).toEqual({
-			...BOX_ENV,
+			...boxEnv("alex"),
 			HOME_PROXY: "http://home-proxy:8888",
 			WHATSAPP_MCP_URL: "http://whatsapp:8080/mcp",
 		});
 		expect(y.services["box-alex"].volumes).toContain("whatsapp-alex-media:/workspace/whatsapp/media");
-		expect(y.services["box-ana-m"].environment).toEqual(BOX_ENV);
+		expect(y.services["box-ana-m"].environment).toEqual(boxEnv("ana-m"));
 		expect(JSON.stringify(y.services["box-ana-m"])).not.toContain("whatsapp");
 	});
 	test("the bridge is reachable from its own box only, and publishes nothing", () => {
@@ -768,7 +770,7 @@ describe("whatsapp: more numbers in one box", () => {
 	test("the box gets one URL and one media mount per number; another developer gets none of them", () => {
 		const box = y.services["box-alex"];
 		expect(box.environment).toEqual({
-			...BOX_ENV,
+			...boxEnv("alex"),
 			WHATSAPP_MCP_URL: "http://whatsapp:8080/mcp",
 			WHATSAPP_BOT_MCP_URL: "http://whatsapp-bot:8080/mcp",
 		});
@@ -779,7 +781,7 @@ describe("whatsapp: more numbers in one box", () => {
 			]),
 		);
 		const ana = y.services["box-ana-m"];
-		expect(ana.environment).toEqual({ ...BOX_ENV, WHATSAPP_MCP_URL: "http://whatsapp:8080/mcp" });
+		expect(ana.environment).toEqual({ ...boxEnv("ana-m"), WHATSAPP_MCP_URL: "http://whatsapp:8080/mcp" });
 		expect(JSON.stringify(ana)).not.toContain("bot");
 		expect(membersOf(y, "box-ana-m")).toEqual(["box-ana-m", "caddy", "stt", "whatsapp-ana-m"]);
 	});

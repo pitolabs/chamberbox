@@ -1,4 +1,4 @@
-# OpenChamber + OpenCode developer box: OpenChamber 2.5.0 + OpenCode 2.1.1 (arm64 Debian bookworm).
+# OpenChamber + OpenCode developer box: OpenChamber 2.9.0 + OpenCode 2.4.4 (arm64 Debian bookworm).
 # Built on the Docker host by deploy.sh; one container per developer, each with its own volumes and network.
 # Versions: keep in step with versions.env (test/static.sh checks).
 FROM node:26-bookworm@sha256:b7087bc4d973034b30854b378ba107f9fab622b47514cb7e2592e41b8bab8d49
@@ -12,7 +12,7 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*; \
     sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen; \
     locale-gen en_US.UTF-8; \
-    npm install --global --omit=dev @openchamber/web@2.5.0 @opencode/cli@2.1.1; \
+    npm install --global --omit=dev @openchamber/web@2.9.0 @opencode/cli@2.4.4; \
     curl -fsSL "https://github.com/cli/cli/releases/download/v2.102.1/gh_2.102.1_linux_arm64.tar.gz" -o /tmp/gh.tar.gz; \
     tar -xzf /tmp/gh.tar.gz -C /tmp; \
     install -m 0755 /tmp/gh_2.102.1_linux_arm64/bin/gh /usr/local/bin/gh; \

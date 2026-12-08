@@ -609,6 +609,9 @@ export function renderCompose(site: Site, devs: readonly Developer[], apps: read
     restart: unless-stopped
     hostname: box-${d.name}
     environment:
+      # This box's public address. OpenChamber without a UI password answers only to localhost, IP addresses, private
+      # names and this host (its DNS-rebinding guard); the login is Caddy's, in front of it.
+      OPENCHAMBER_LAN_URL: https://${d.name}.${site.domain}
       # Shared speech-to-text (stt), this box's own token in the env file below. OpenChamber refuses non-localhost
       # speech servers unless this is set.
       CHAMBERBOX_STT_URL: ${STT_URL}

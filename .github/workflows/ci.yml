@@ -108,18 +108,24 @@ jobs:
           persist-credentials: false
       - name: Build box image
         run: docker build -t chamberbox-box:local box
-      - name: OpenChamber starts OpenCode 2 as non-root with no capabilities; agent files arrive read-only from agent-sync
+      - name: OpenChamber starts OpenCode 2 as non-root, answers on the box's own host only, and loads the skills agent-sync delivers
         run: |
           set -euo pipefail
           . ./versions.env
           docker run --rm --entrypoint sh chamberbox-box:local -c 'opencode --version; openchamber --version' | tee versions.txt
           grep -q "v$OPENCODE_VERSION" versions.txt && grep -q "^$OPENCHAMBER_VERSION" versions.txt
+          # OpenChamber runs the OpenCode it bundles: OPENCODE_VERSION is that one. (Single quotes: the box's shell
+          # expands it.)
+          # shellcheck disable=SC2016
+          bundled=$(docker run --rm --entrypoint sh chamberbox-box:local -c 'jq -r .version "$(npm root -g)/@openchamber/web/build/opencode-server/assets/manifest.json"')
+          test "$bundled" = "$OPENCODE_VERSION" || { echo "OpenChamber bundles OpenCode $bundled; versions.env says $OPENCODE_VERSION" >&2; exit 1; }
           # Cold start as on a first deploy: an empty agent-files volume, the box started before agent-sync, which runs
           # as in the rendered compose file without a config repository (the shared instructions alone). The home
           # volume is also mounted at a second path, as site.json "homeAliases" does.
           docker volume create agent-files >/dev/null
           docker volume create home >/dev/null
           docker run -d --name box --cap-drop ALL --security-opt no-new-privileges:true \
+            -e OPENCHAMBER_LAN_URL=https://alex.box.example.com \
             -v home:/home/box -v home:/home/old -v agent-files:/etc/chamberbox/agent:ro chamberbox-box:local
           docker run -d --name agent-sync --user 0:0 --read-only --tmpfs /tmp -e HOME=/tmp --cap-drop ALL \
             --security-opt no-new-privileges:true -v agent-files:/srv/agent \
@@ -132,6 +138,10 @@ jobs:
           jq -c '{openchamberVersion, isOpenCodeReady, openCodeRunning}' health.json
           jq -e --arg v "$OPENCHAMBER_VERSION" '.isOpenCodeReady == true and .openchamberVersion == $v' health.json
           test "$(docker exec box id -u)" = 1000
+          # OpenChamber's host guard: the box's own host (OPENCHAMBER_LAN_URL) answers, any other is refused.
+          host_code() { docker exec box curl -s -o /dev/null -w '%{http_code}' -H "Host: $1" http://127.0.0.1:3000/health; }
+          test "$(host_code alex.box.example.com)" = 200
+          test "$(host_code other.example.com)" = 403
           # One volume at two paths: a file written at one shows at the other.
           docker exec box sh -c 'echo probe > /home/box/.alias-probe && test "$(cat /home/old/.alias-probe)" = probe'
           # box/link-agent.mjs retries every 30 s until the bundle is there: OpenCode's paths then link into the
@@ -139,6 +149,10 @@ jobs:
           # shellcheck disable=SC2016
           linked='test "$(readlink ~/.config/opencode/AGENTS.md)" = /etc/chamberbox/agent/AGENTS.md && test -s ~/.config/opencode/AGENTS.md && test -L ~/.config/opencode/skills/base-repo-standard'
           for _ in $(seq 1 30); do docker exec box sh -c "$linked" && break; sleep 5; done
+          # OpenCode itself lists a skill agent-sync delivered, not only the link to it.
+          skill='curl -sf http://127.0.0.1:3000/api/skill | jq -e "[.data[].id] | index(\"base-repo-standard\")" >/dev/null'
+          for _ in $(seq 1 30); do docker exec box sh -c "$skill" && break; sleep 2; done
+          docker exec box sh -c "$skill"
           docker logs agent-sync 2>&1 | tail -5
           docker exec box sh -c "$linked && ! touch /etc/chamberbox/agent/AGENTS.md 2>/dev/null"
           docker logs box 2>&1 | tail -20
