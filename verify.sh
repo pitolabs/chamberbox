@@ -2,7 +2,8 @@
 # chamberbox verification of one site, run from the laptop after a deploy: `scripts/site.sh <site> verify`, or
 # `./verify.sh` from a rendered tree (site.json, developers.json, apps.json, versions.env, box/retired-models.json
 # and test/stt/ are the site's). Prints evidence; exits non-zero on any FAIL.
-# Browser login (Google) is the one MANUAL step, listed at the end.
+# Browser login (the site's provider) is the one MANUAL step, listed at the end.
+# CHAMBERBOX_SSH_KEY: the only key ssh offers the host (default: ssh's own choice).
 set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -22,6 +23,12 @@ UNREACHABLE=$(jq -r '.unreachable // [] | .[]' "$SITE")
 CONFIG_REPO=$(jq -r '.agent.configRepo // empty' "$SITE")
 RELAY_TARGET=$(jq -r '.relay.target // empty' "$SITE")
 HOME_ALIASES=$(jq -r '.homeAliases // [] | length' "$SITE")
+LOGIN=$(jq -r '.login.provider // "google"' "$SITE")
+case $LOGIN in
+  google) LOGIN_NAME=Google; LOGIN_URL=https://accounts.google.com/ ;;
+  entra-id) LOGIN_NAME=Microsoft; LOGIN_URL="https://login.microsoftonline.com/$(jq -r '.login.tenantId' "$SITE")/oauth2/v2.0/authorize?" ;;
+  *) echo "verify: unknown login.provider '$LOGIN'" >&2; exit 1 ;;
+esac
 OPENCODE_VERSION=$(sed -n 's/^OPENCODE_VERSION=//p' "$HERE/versions.env")
 OPENCHAMBER_VERSION=$(sed -n 's/^OPENCHAMBER_VERSION=//p' "$HERE/versions.env")
 
@@ -33,7 +40,10 @@ if [[ $HOST =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then IP=$HOST; else IP=$(dig
 FAILS=0
 pass() { printf 'PASS  %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*"; FAILS=$((FAILS + 1)); }
-vm() { ssh -o BatchMode=yes "$ADMIN@$IP" "$@"; }
+SSH_KEY_OPTS=()
+[[ -z ${CHAMBERBOX_SSH_KEY:-} ]] || SSH_KEY_OPTS=(-i "$CHAMBERBOX_SSH_KEY" -o IdentitiesOnly=yes)
+# ${a[@]+…}: bash 3.2 (macOS) treats an empty array as unset under set -u.
+vm() { ssh -o BatchMode=yes ${SSH_KEY_OPTS[@]+"${SSH_KEY_OPTS[@]}"} "$ADMIN@$IP" "$@"; }
 dc() { vm "cd /opt/$NAME && sudo docker compose --env-file $SECRETS/compose.env $*"; }
 # -G is the connect timeout on macOS nc (-w alone does not bound connect there, so a dropped port hangs);
 # GNU/OpenBSD nc on Linux bounds connect with -w.
@@ -140,7 +150,7 @@ else
   done
 fi
 
-echo "== Google gate"
+echo "== $LOGIN_NAME gate"
 for d in $DEVS; do
   hdr=$(curl -sS -o /dev/null -D - "https://$d.$DOMAIN/" | tr -d '\r')
   code=$(awk 'NR==1{print $2}' <<<"$hdr"); loc=$(awk -F': ' 'tolower($1)=="location"{print $2}' <<<"$hdr")
@@ -152,7 +162,7 @@ for d in $DEVS; do
   code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Cookie: _chamberbox_auth=forged' "https://$d.$DOMAIN/")
   if [[ $code == 302 ]]; then pass "$d: forged cookie rejected"; else fail "$d: forged cookie -> $code"; fi
   start=$(curl -sS -o /dev/null -D - "https://$d.$DOMAIN/oauth2/start?rd=/" | tr -d '\r' | awk -F': ' 'tolower($1)=="location"{print $2}')
-  if [[ $start == https://accounts.google.com/* && $start == *"redirect_uri=https%3A%2F%2F$d.$DOMAIN%2Foauth2%2Fcallback"* ]]; then pass "$d: sign-in goes to Google with the $d.$DOMAIN callback"; else fail "$d: oauth2/start -> ${start:0:160}"; fi
+  if [[ $start == "$LOGIN_URL"* && $start == *"redirect_uri=https%3A%2F%2F$d.$DOMAIN%2Foauth2%2Fcallback"* ]]; then pass "$d: sign-in goes to $LOGIN_NAME ($LOGIN_URL) with the $d.$DOMAIN callback"; else fail "$d: oauth2/start -> ${start:0:160}"; fi
 done
 
 echo "== boxes"
@@ -478,6 +488,6 @@ perm=$(vm "sudo find $SECRETS -printf '%m %u %y %p\n'")
 if awk '$3=="d" && $1!="700"{exit 1} $3=="f" && $1!="600"{exit 1} $2!="root"{exit 1}' <<<"$perm"; then pass "secrets root 0700/0600"; else fail "secret permissions"; fi
 
 echo
-echo "MANUAL: open https://$D1.$DOMAIN in a browser, sign in with Google, and confirm OpenChamber loads."
+echo "MANUAL: open https://$D1.$DOMAIN in a browser, sign in with $LOGIN_NAME, and confirm OpenChamber loads."
 echo "== result: $FAILS failure(s)"
 exit $((FAILS > 0))

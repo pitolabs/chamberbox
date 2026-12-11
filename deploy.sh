@@ -11,6 +11,7 @@
 #                                            keys are RESTIC_AWS_ACCESS_KEY_ID, RESTIC_AWS_SECRET_ACCESS_KEY,
 #                                            RESTIC_PASSWORD, RESTIC_S3_BUCKET, RESTIC_S3_REGION.
 #   CHAMBERBOX_HOST                          the Docker host (DNS name or IPv4); else site.json "host"
+#   CHAMBERBOX_SSH_KEY                       the only key ssh offers the host (default: ssh's own choice)
 # "whatsapp": true needs nothing here: render-secrets.sh generates each bridge's credential and gate token on the host.
 # "mcp" token files and "mounts" volumes belong to other projects on the host: deploy those first.
 # With agent.configRepo, render-secrets.sh makes agent-sync's deploy key on the host and this script registers its
@@ -88,7 +89,9 @@ deploy_app() {
   (cd "$HERE" && bun scripts/render.ts) || die "render failed"
   ip=$(host_ip)
   log "$name on $ip"
-  ssh_vm() { ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$admin@$ip" "$@"; }
+  local ssh_opts=(-o BatchMode=yes -o StrictHostKeyChecking=accept-new)
+  [[ -z ${CHAMBERBOX_SSH_KEY:-} ]] || ssh_opts+=(-i "$CHAMBERBOX_SSH_KEY" -o IdentitiesOnly=yes)
+  ssh_vm() { ssh "${ssh_opts[@]}" -o ConnectTimeout=10 "$admin@$ip" "$@"; }
 
   ssh_vm "sudo install -d -o $admin -g $admin -m 0755 $remote && sudo install -d -o root -g root -m 0700 $secrets"
   if [[ -n $front ]]; then
@@ -102,7 +105,7 @@ deploy_app() {
   rsync -a --delete \
     --exclude '.git/' --exclude '.cache/' --exclude 'test/' --exclude '.github/' --exclude 'stt/eval/' \
     --exclude '.env*' --exclude '*.key' --exclude 'node_modules/' --exclude '.venv/' --exclude '.turbo/' \
-    -e "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new" \
+    -e "ssh ${ssh_opts[*]}" \
     "$HERE/" "$admin@$ip:$remote/"
   ssh_vm "chmod -R u+rwX,go+rX,go-w $remote"
 

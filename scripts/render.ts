@@ -6,9 +6,9 @@
 // Isolation model (one box per developer):
 // - box-<dev> sits alone on its own bridge network box-<dev> (172.31.(129+i).0/24). Caddy is the only other
 //   member, so a box cannot reach another box, oauth2-proxy, or anything but Caddy and the internet.
-// - Each developer signs in on their own host: <dev>.<domain>/oauth2/* is oauth2-proxy (Google), the callback is
-//   https://<dev>.<domain>/oauth2/callback, and the session cookie is host-only.
-// - <dev>.<domain> passes Caddy's forward_auth only for that developer's own Google email (oauth2-proxy's
+// - Each developer signs in on their own host: <dev>.<domain>/oauth2/* is oauth2-proxy (the site's login: Google, or
+//   Microsoft Entra ID), the callback is https://<dev>.<domain>/oauth2/callback, and the session cookie is host-only.
+// - <dev>.<domain> passes Caddy's forward_auth only for that developer's own login email (oauth2-proxy's
 //   allowed_emails query parameter), so a valid login for one box never opens another.
 // - host-firewall.sh drops every packet from 172.31.128.0/17 to the host itself (sshd, Docker API), and to each of the
 //   site's blockedNetworks.
@@ -58,10 +58,17 @@
 // Hosted apps (apps.json, only without "front"): services from other repos that run on this host as their own compose
 // project. The site owns Caddy and the network <name>-app-<app> (172.31.(240+slot).0/24, inside the host-firewall
 // range), which only Caddy joins from here; the app's own compose joins it as external under the alias <app>. Caddy
-// serves https://<host> either behind Google login for listed developers or public (the app authenticates). Boxes get
+// serves https://<host> either behind the site's login for listed developers or public (the app authenticates). Boxes get
 // oom_score_adj 500, so an out-of-memory host kills a box's build before an app.
 import * as fs from "node:fs";
 import * as path from "node:path";
+
+/**
+ * Who signs developers in. Google: any Google account (oauthClient is a Google OAuth client). Entra ID: the accounts of
+ * one Microsoft tenant (oauthClient is a single-tenant app registration there); the login email is the user principal
+ * name, which a work account always has (its `email` claim is empty without a mailbox).
+ */
+export type Login = { provider: "google" } | { provider: "entra-id"; tenantId: string };
 
 /** A site: every value that differs between two deployments of chamberbox. See README "Site reference". */
 export interface Site {
@@ -79,6 +86,8 @@ export interface Site {
 	boxMemory: string;
 	/** Another proxy owns ports 80 and 443 on the host: Caddy serves plain HTTP behind it. */
 	front?: { network: string; proxy: string };
+	/** The login provider; default Google. */
+	login: Login;
 	/** Names of keys in the laptop env file. {DEV} is the developer name upper-cased, "-" as "_". */
 	env: {
 		oauthClientId: string;
@@ -163,6 +172,7 @@ const HOSTNAME = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
 const OCTET = "(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])";
 const IPV4 = new RegExp(`^${OCTET}(\\.${OCTET}){3}$`);
 const ENV_NAME = /^[A-Z][A-Z0-9_]*$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const ipv4 = (v: unknown) => typeof v === "string" && IPV4.test(v);
@@ -197,6 +207,7 @@ export function validateSite(raw: unknown): Site {
 			"host",
 			"boxMemory",
 			"front",
+			"login",
 			"env",
 			"model",
 			"stt",
@@ -231,6 +242,19 @@ export function validateSite(raw: unknown): Site {
 			bad("front.network", "must be a Docker network name");
 		if (!ipv4(f.proxy)) bad("front.proxy", "must be an IPv4 address");
 		front = { network: f.network as string, proxy: f.proxy as string };
+	}
+
+	let login: Login = { provider: "google" };
+	if (raw.login !== undefined) {
+		if (!isObject(raw.login)) bad("login", "must be an object");
+		const l = raw.login as Record<string, unknown>;
+		if (l.provider === "google") keys(l, "login.", ["provider"], ["provider"]);
+		else if (l.provider === "entra-id") {
+			keys(l, "login.", ["provider", "tenantId"], ["provider", "tenantId"]);
+			if (typeof l.tenantId !== "string" || !UUID.test(l.tenantId))
+				bad("login.tenantId", "must be the tenant's id (a lower-case GUID)");
+			login = { provider: "entra-id", tenantId: l.tenantId as string };
+		} else bad("login.provider", 'must be "google" or "entra-id"');
 	}
 
 	if (!isObject(raw.env)) bad("env", "must be an object");
@@ -313,6 +337,7 @@ export function validateSite(raw: unknown): Site {
 		...(host !== undefined ? { host: host as string } : {}),
 		boxMemory: boxMemory as string,
 		...(front ? { front } : {}),
+		login,
 		env: Object.fromEntries(envKeys.filter((k) => e[k] !== undefined).map((k) => [k, e[k]])) as Site["env"],
 		model: { keyEnv: m.keyEnv as string },
 		...(stt ? { stt } : {}),
@@ -845,7 +870,7 @@ export function renderCompose(site: Site, devs: readonly Developer[], apps: read
       - "443:443/udp"`;
 	return `# GENERATED by scripts/render.ts from site.json, developers.json and apps.json. Do not edit.
 # ${site.title}: https://<dev>.${site.domain}, one OpenChamber + OpenCode 2 container per developer,
-# behind Caddy (routing${site.front ? "; TLS ends at the front" : ", TLS"}) and oauth2-proxy (Google login, one email per box).
+# behind Caddy (routing${site.front ? "; TLS ends at the front" : ", TLS"}) and oauth2-proxy (${LOGIN_NAME[site.login.provider]} login, one email per box).
 # Third-party images are pinned by tag + multi-arch digest; the chamberbox images are built on the host.
 
 name: ${site.name}
@@ -871,14 +896,14 @@ services:
     depends_on: [oauth2-proxy]
 
   oauth2-proxy:
-    # Google login. Caddy asks it via forward_auth; it never proxies box traffic.
+    # ${LOGIN_NAME[site.login.provider]} login. Caddy asks it via forward_auth; it never proxies box traffic.
     image: ${OAUTH2_PROXY_IMAGE}
     restart: unless-stopped
     command: ["--config=/etc/oauth2-proxy/oauth2-proxy.cfg"]
     environment:
       # Relative: the callback is built from the host the developer signed in on (<dev>.${site.domain}).
       # No cookie domain: the session cookie is host-only, so each box has its own login.
-      OAUTH2_PROXY_REDIRECT_URL: /oauth2/callback
+      OAUTH2_PROXY_REDIRECT_URL: /oauth2/callback${renderLoginEnv(site.login)}
     env_file:
       # OAUTH2_PROXY_CLIENT_ID, OAUTH2_PROXY_CLIENT_SECRET, OAUTH2_PROXY_COOKIE_SECRET
       - ${S}/oauth2-proxy.env
@@ -1002,13 +1027,34 @@ networks:
 `;
 }
 
+const LOGIN_NAME: Record<Login["provider"], string> = { google: "Google", "entra-id": "Microsoft Entra ID" };
+
+/** oauth2-proxy's provider settings (environment overrides oauth2-proxy.cfg, which holds what every site shares). */
+function renderLoginEnv(login: Login): string {
+	if (login.provider === "google")
+		return `
+      OAUTH2_PROXY_PROVIDER: google
+      OAUTH2_PROXY_COOKIE_REFRESH: 1h`;
+	return `
+      # One tenant: the app registration is single-tenant, and the issuer pins the tenant's own tokens.
+      OAUTH2_PROXY_PROVIDER: entra-id
+      OAUTH2_PROXY_OIDC_ISSUER_URL: https://login.microsoftonline.com/${login.tenantId}/v2.0
+      OAUTH2_PROXY_SCOPE: openid profile
+      # The user principal name (name@tenant domain): always in a work account's token; email is empty without a mailbox.
+      OAUTH2_PROXY_OIDC_EMAIL_CLAIM: preferred_username
+      # No refresh (no offline_access, so no refresh token): with refresh on, oauth2-proxy would re-validate the one-hour
+      # ID token and send the developer back to sign in every hour. A session lasts cookie_expire; removing the developer
+      # from developers.json takes effect at the next request (Caddy's allowed_emails), a block in Entra at the next sign-in.
+      OAUTH2_PROXY_COOKIE_REFRESH: "0"`;
+}
+
 export function renderCaddyfile(site: Site, devs: readonly Developer[], apps: readonly App[] = []): string {
 	const emailOf = new Map(devs.map((d) => [d.name, d.email]));
 	const appSites = apps
 		.map((a) => {
 			const body =
 				a.access === "google"
-					? `	# Google sign-in on this host; then only ${(a.users ?? []).join(", ")} get through.
+					? `	# ${LOGIN_NAME[site.login.provider]} sign-in on this host; then only ${(a.users ?? []).join(", ")} get through.
 	handle /oauth2/* {
 		reverse_proxy oauth2-proxy:4180
 	}
@@ -1053,7 +1099,7 @@ ${body}
 			(d) => `
 ${address(d)} {
 	import common
-	# Google sign-in, callback and sign-out for this box, on its own host.
+	# ${LOGIN_NAME[site.login.provider]} sign-in, callback and sign-out for this box, on its own host.
 	handle /oauth2/* {
 		reverse_proxy oauth2-proxy:4180
 	}

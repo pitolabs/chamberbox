@@ -86,6 +86,15 @@ describe("validateSite", () => {
 		const { adminUser: _, ...rest } = RAW_SITE;
 		expect(() => validateSite(rest)).toThrow(/adminUser is required/);
 	});
+	test("login: Google by default; Entra ID needs its tenant's id and nothing else", () => {
+		expect(site.login).toEqual({ provider: "google" });
+		const tenantId = "00000000-1111-2222-3333-444444444444";
+		expect(siteWith({ login: { provider: "entra-id", tenantId } }).login).toEqual({ provider: "entra-id", tenantId });
+		expect(() => siteWith({ login: { provider: "entra-id" } })).toThrow(/login\.tenantId is required/);
+		expect(() => siteWith({ login: { provider: "entra-id", tenantId: "example.com" } })).toThrow(/login\.tenantId/);
+		expect(() => siteWith({ login: { provider: "google", tenantId } })).toThrow(/unknown key login\.tenantId/);
+		expect(() => siteWith({ login: { provider: "github" } })).toThrow(/login\.provider/);
+	});
 	test("refuses a modelKey without {DEV}: each box has its own key", () => {
 		expect(() => siteWith({ env: { ...RAW_SITE.env, modelKey: "MODEL_KEY" } })).toThrow(/env\.modelKey/);
 	});
@@ -242,6 +251,21 @@ describe("compose", () => {
 		const env = y.services["oauth2-proxy"].environment;
 		expect(env.OAUTH2_PROXY_REDIRECT_URL).toBe("/oauth2/callback");
 		expect(env.OAUTH2_PROXY_COOKIE_DOMAINS).toBeUndefined();
+	});
+	test("oauth2-proxy signs in with the site's provider: Google refreshes hourly, Entra ID pins the tenant and the UPN", () => {
+		const google = y.services["oauth2-proxy"].environment;
+		expect(google.OAUTH2_PROXY_PROVIDER).toBe("google");
+		expect(google.OAUTH2_PROXY_COOKIE_REFRESH).toBe("1h");
+		expect(google.OAUTH2_PROXY_OIDC_ISSUER_URL).toBeUndefined();
+		const tenantId = "00000000-1111-2222-3333-444444444444";
+		const entra = compose(devs, siteWith({ login: { provider: "entra-id", tenantId } })).services["oauth2-proxy"]
+			.environment;
+		expect(entra).toMatchObject({
+			OAUTH2_PROXY_PROVIDER: "entra-id",
+			OAUTH2_PROXY_OIDC_ISSUER_URL: `https://login.microsoftonline.com/${tenantId}/v2.0`,
+			OAUTH2_PROXY_OIDC_EMAIL_CLAIM: "preferred_username",
+			OAUTH2_PROXY_COOKIE_REFRESH: "0",
+		});
 	});
 	test("only caddy publishes ports; oauth2-proxy is not on any box network", () => {
 		const publishers = Object.entries(y.services)

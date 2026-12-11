@@ -4,7 +4,7 @@ How to run chamberbox for a team: the site repository, deploys, developers, the 
 Every key is listed in the [reference](reference.md); the [README](../README.md) has the short version.
 
 ```text
-browser ──HTTPS──► caddy ──forward_auth──► oauth2-proxy (Google; allowed_emails = that box's owner)
+browser ──HTTPS──► caddy ──forward_auth──► oauth2-proxy (Google or Entra ID; allowed_emails = that box's owner)
  <dev>.<domain>  │   /oauth2/* (sign-in, callback) on the same host
                  └──► box-<dev>:3000   OpenChamber ──spawns──► opencode serve (127.0.0.1)
                        own network, own home + workspace volumes,      │
@@ -43,16 +43,23 @@ printed), resolves the host (`CHAMBERBOX_HOST`, else `site.json` `host`), then: 
 `gh`, only with `agent.configRepo`); installs the backup and firewall units; builds the images on the host;
 `docker compose up -d --wait`; and recreates Caddy or oauth2-proxy when their bind-mounted files changed.
 
-`./verify.sh` prints evidence for DNS, TLS, exposure, IPv6, the host firewall, the Google gate, each box (health,
+`./verify.sh` prints evidence for DNS, TLS, exposure, IPv6, the host firewall, the login gate, each box (health,
 versions, a model reply, agent instructions, isolation, mounts) and each opt-in, then `== result: N failure(s)`. The
 browser sign-in is the one manual step.
 
 ## Developers
 
-`developers.json` lists `name` (the subdomain) and `email` (the Google account allowed into that box).
+`developers.json` lists `name` (the subdomain) and `email` (the account allowed into that box).
+
+The login is Google unless `site.json` says `"login": { "provider": "entra-id", "tenantId": "<GUID>" }`: then the
+OAuth client is a single-tenant app registration in that Microsoft Entra ID tenant, `email` is the developer's user
+principal name, and Entra also refuses anyone not assigned to the app when the registration requires assignment.
+Entra sessions are not refreshed (no refresh token): a session lasts `cookie_expire` (7 days); removing a developer
+from `developers.json` closes the box at once, a block in Entra only at the next sign-in.
 
 - **Add:** an entry, the model key in the env file under the name `env.modelKey` gives (`MODEL_KEY_{DEV}` with the name
-  upper-cased, `-` as `_`), `https://<name>.<domain>/oauth2/callback` on the OAuth client (Google takes no wildcards),
+  upper-cased, `-` as `_`), `https://<name>.<domain>/oauth2/callback` on the OAuth client (neither Google nor Entra
+  ID takes wildcards; with Entra ID, also assign the developer to the app),
   deploy. The wildcard DNS covers the host; Caddy (or the front) gets the certificate on the first request.
 - **Remove:** delete the entry and deploy (the container and env files go); `docker volume rm <name>_box-<dev>-home
   <name>_box-<dev>-workspace` on the host once the backup is no longer needed; revoke the model key.
@@ -120,8 +127,9 @@ transcript is used whenever the pass fails, is slow, is cut short or changes the
 Another repository can run its own compose project on the host behind this Caddy: an entry in `apps.json` (`name`,
 `host`, `port`, `slot` 0-15 fixing the subnet `172.31.(240+slot).0/24`, `access` `google` with `users` or `public`,
 optional `stt`). The site makes the network `<name>-app-<app>`; the app's compose joins it as external under the
-alias `<app>` and publishes nothing. With `google`, Caddy strips any client-sent `X-Auth-Request-Email` and sets it
-from the login. With `stt`, the shared speech-to-text joins the app's network and the app's token is kept in
+alias `<app>` and publishes nothing. With `google` (the site's login, whichever provider), Caddy strips any
+client-sent `X-Auth-Request-Email` and sets it from the login. With `stt`, the shared speech-to-text joins the app's
+network and the app's token is kept in
 `/etc/<name>/secrets/stt-app-<app>.secrets` for the app's own deploy.
 
 ## Behind a front

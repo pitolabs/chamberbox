@@ -17,7 +17,8 @@ layout. How to use them: the [guide](guide.md).
 |`host`|DNS name or IPv4|the Docker host; `CHAMBERBOX_HOST` overrides; a name is resolved with `dig`|
 |`boxMemory` (required)|`^[0-9]+[mg]$`|each box's `mem_limit`|
 |`front`|`{ "network", "proxy" }`: a Docker network name and an IPv4|Caddy behind another proxy (guide, "Behind a front")|
-|`env.oauthClientId`, `env.oauthClientSecret` (required)|env key names|the Google OAuth client|
+|`login`|`{ "provider": "google" }` (default) or `{ "provider": "entra-id", "tenantId": "<GUID>" }`|who signs developers in: any Google account, or the accounts of one Microsoft Entra ID tenant (login email = the user principal name)|
+|`env.oauthClientId`, `env.oauthClientSecret` (required)|env key names|the Google OAuth client, or the tenant's single-tenant app registration|
 |`env.modelKey` (required)|env key name containing `{DEV}`|each developer's model key|
 |`env.sttFixKey`|env key name; required exactly when `stt` is set|the correction pass's own key|
 |`env.fastmailToken`, `env.relayAuthKey`|env key names; required when a developer has `fastmail` / `homeProxy`; without `{DEV}` only when exactly one developer uses the feature|Fastmail API token, Tailscale auth key|
@@ -40,7 +41,7 @@ A list of at most 32 developers:
 |Key|Rule|Effect|
 |---|---|---|
 |`name` (required)|`^[a-z][a-z0-9-]{1,30}$`, not `app-…`|subdomain, service and volume names|
-|`email` (required)|one address|the only Google account admitted to the box|
+|`email` (required)|one address|the only account admitted to the box (with Entra ID, its user principal name)|
 |`whatsapp`, `whatsappAccounts`|boolean; at most 4 names `^[a-z][a-z0-9]{1,15}$`|GOWA bridges behind the gate|
 |`fastmail`|boolean|the Fastmail gate|
 |`homeProxy`|boolean|Tailscale node + relay, `HOME_PROXY`|
@@ -48,7 +49,8 @@ A list of at most 32 developers:
 |`mcp`|at most 4 `{ "name", "url", "tokenFile", "container"? }`; `name` `^[a-z][a-z0-9]{1,30}$`, not `fastmail`, `stt`, `caddy` or `whatsapp…`; `url` `http://…`; `tokenFile` absolute|`<NAME>_MCP_URL` / `<NAME>_MCP_TOKEN`, an OpenCode MCP server|
 
 `apps.json` (hosted apps, only without `front`): `name`, `host`, `port`, `slot` (0-15), `access` (`google` with
-`users`, or `public`), `stt`. An app may not be named like a service or a developer's `mcp` server.
+`users`: behind the site's login, whichever provider; or `public`), `stt`. An app may not be named like a service or a
+developer's `mcp` server.
 
 ## Generated files
 
@@ -103,5 +105,5 @@ extension's service, 0600, not on a volume). Variables:
 |`box/`|box image: Dockerfile, entrypoint, agent-sync and link-agent, the WhatsApp extension (`extensions/whatsapp`, `whatsapp-extension.mjs`), voice seeding, example OpenCode config|
 |`whatsapp/`, `fastmail/`|gate images|
 |`stt/`|speech-to-text image, vocabulary, tests, decision log, evaluation|
-|`oauth2-proxy/oauth2-proxy.cfg`|Google provider in forward_auth mode|
+|`oauth2-proxy/oauth2-proxy.cfg`|oauth2-proxy in forward_auth mode; the provider's settings come from `login` through the compose file|
 |`test/`|renderer tests, `static.sh`, `app-gate.sh`, `front.sh` (with `fixtures/front`), `site-check.sh`|

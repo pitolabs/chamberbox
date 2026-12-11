@@ -9,14 +9,14 @@
 
 chamberbox gives each developer on a team their own coding-agent box in the browser, at `https://<dev>.<your domain>`:
 an [OpenChamber](https://github.com/openchamber/openchamber) web UI (also usable from a phone) driving
-[OpenCode](https://opencode.ai), in a container only that developer's Google account opens. *Can I leave an agent
+[OpenCode](https://opencode.ai), in a container only that developer's Google or Microsoft account opens. *Can I leave an agent
 working on a pull request from my phone and pick it up on my laptop?* Yes: the box keeps running, with its own home,
 workspace and model key. You describe your team in two JSON files; chamberbox renders, deploys and verifies the rest
 on one Docker host.
 
 ## ✨ What you get
 
-- 🔒 **One login per box**: Caddy + oauth2-proxy (Google); each box admits exactly its owner's e-mail, on its own host,
+- 🔒 **One login per box**: Caddy + oauth2-proxy (Google, or one Microsoft Entra ID tenant); each box admits exactly its owner's e-mail, on its own host,
   with a host-only cookie.
 - 📦 **Real isolation**: every box alone on its own Docker network, uid 1000, `cap_drop: ALL`, no Docker socket, memory
   and PID caps; a host firewall keeps boxes off the host and off private networks you name.
@@ -97,8 +97,8 @@ also provides the boxes' OpenCode config (`box/opencode.json`, pointing at your 
 - **arm64 host, Docker with the iptables backend**: the box image downloads arm64 builds of its CLI tools (CI builds
   and smoke-tests it on arm64), and the host firewall uses the `DOCKER-USER` chain, which the nftables backend does not
   have.
-- **Google login only**: oauth2-proxy is configured for Google accounts; other providers need a change in
-  `oauth2-proxy/oauth2-proxy.cfg`.
+- **Google or Microsoft Entra ID login**: `site.json` `login` picks one; another provider needs a case in
+  `scripts/render.ts` (`renderLoginEnv`) and in `verify.sh`.
 - **WhatsApp is an unofficial linked device**: against WhatsApp's terms, a linked number could be banned. It is
   off unless a developer opts in.
 
