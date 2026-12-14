@@ -88,8 +88,7 @@ and only longer audio exercises the VAD.
 ## 5. Commit and push
 
 Commit `chore: update all pinned versions to latest`, with the was→now list in the body, and push to `main` (CI runs
-the image smokes). Each site deploys the change by moving its pin (Renovate, or its own `pin` command) and running its
-deploy and verify.
+the image smokes). Each site deploys the change by moving its pin (a Renovate run, or its own `pin` command) and running its deploy and verify.
 
 ## Report
 

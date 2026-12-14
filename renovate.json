@@ -1,6 +1,10 @@
 {
 	"$schema": "https://docs.renovatebot.com/renovate-schema.json",
-	"extends": ["local>pitolabs/renovate-config", "local>pitolabs/renovate-config:automerge"],
+	"extends": [
+		"local>pitolabs/renovate-config",
+		"local>pitolabs/renovate-config:automerge",
+		"local>pitolabs/renovate-config:security-only"
+	],
 	"customManagers": [
 		{
 			"description": "Image constants in scripts/render.ts, the only place the compose images are pinned (sites render the compose file at deploy time; it is never committed). Biome wraps these constants onto two lines (`export const X_IMAGE =` then the string on the next line), so the pattern allows a line break after the `=`.",

@@ -29,8 +29,8 @@ Proof: `test/front.sh`.
 
 ## Image pins live in `scripts/render.ts`
 
-The compose images are constants in `scripts/render.ts`; sites render the compose file at deploy time. Renovate
-updates them through the first `customManagers` regex in `renovate.json`, which reads:
+The compose images are constants in `scripts/render.ts`; sites render the compose file at deploy time. A Renovate
+run (on request) updates them through the first `customManagers` regex in `renovate.json`, which reads:
 
 ```ts
 export const <NAME>_IMAGE =
@@ -38,9 +38,9 @@ export const <NAME>_IMAGE =
 ```
 
 (on one line or wrapped after `=`, as Biome does). Keep that shape for every image constant, and give a new image one.
-If the regex stops matching, Renovate silently stops updating that image. After changing either side, check that the
-Dependency Dashboard issue lists `scripts/render.ts` under `regex`. `CADDY_VERSION` and `OAUTH2_PROXY_VERSION` in
-`versions.env` travel with them.
+If the regex stops matching, Renovate silently stops proposing updates for that image. After changing either side,
+check that a Renovate lookup (or the Dependency Dashboard issue) lists `scripts/render.ts` under `regex`.
+`CADDY_VERSION` and `OAUTH2_PROXY_VERSION` in `versions.env` travel with them.
 
 Proof: `test/static.sh` ("scripts/render.ts agrees with versions.env").
 

@@ -4,7 +4,7 @@
 # Build from the repository root: docker build -f stt/Dockerfile -t chamberbox-stt:local .
 # The packages come from uv.lock (the stt dependency group): uv (pinned, the version CI uses) exports them with hashes
 # and pip installs that with --require-hashes. uv itself is only mounted for that step, so the image is the same as
-# one built from a committed requirements.txt (which would drift from uv.lock and from Renovate's updates).
+# one built from a committed requirements.txt (which would drift from uv.lock and from dependency updates).
 FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
 
 FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f

@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 
-# A newer push to a pull request cancels its older run (Renovate brings its PRs up to date with main). Pushes to the
+# A newer push to a pull request cancels its older run (every run costs Actions minutes). Pushes to the
 # default branch each get their own group and all run.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
@@ -26,13 +26,13 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.13.9" # the version stt/Dockerfile's uv image pins; Renovate keeps both together
+          version: "0.13.9" # the version stt/Dockerfile's uv image pins; a Renovate run keeps both together
       - name: Tools (shellcheck, caddy)
         run: |
           set -euo pipefail
           mkdir -p .cache/bin
           curl -fsSL https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz | tar -xJ -C .cache/bin --strip-components=1
-          # The Caddy release comes from versions.env (Renovate updates it together with render.ts).
+          # The Caddy release comes from versions.env (a Renovate run updates it together with render.ts).
           . ./versions.env
           curl -fsSL "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_amd64.tar.gz" | tar -xz -C .cache/bin caddy
           echo "$PWD/.cache/bin" >> "$GITHUB_PATH"

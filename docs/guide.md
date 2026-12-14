@@ -26,9 +26,9 @@ CHAMBERBOX_REF=<40-hex commit of chamberbox main>
 ```
 
 The site's deploy wrapper fetches exactly that commit into a throwaway folder (git checks every object against the
-hash), and runs `scripts/site.sh <site dir> <render|check|app|verify>` from it. Renovate's `git-refs` datasource moves
-the pin to the newest `main` with a regex manager on `versions.env` (`currentDigest` capture,
-`currentValueTemplate: "main"`), so an upgrade is one pull request whose CI runs `check`.
+hash), and runs `scripts/site.sh <site dir> <render|check|app|verify>` from it. A site can have Renovate's `git-refs`
+datasource move the pin to the newest `main` with a regex manager on `versions.env` (`currentDigest` capture,
+`currentValueTemplate: "main"`), so an upgrade is one change whose CI runs `check`.
 
 `scripts/site.sh` copies the site's files over the tree, renders, then: `check` validates the Caddyfile (through the
 pinned Caddy image) and the compose file; `app` runs `./deploy.sh app`; `verify` runs `./verify.sh`;
@@ -176,6 +176,6 @@ A new developer then needs no change in the front. Hosted apps are refused in th
 Versions live in `versions.env`, `box/Dockerfile` (OpenChamber, OpenCode, base digest, CLI tarballs),
 `scripts/render.ts` (Caddy, oauth2-proxy, Tailscale, socat digests), `whatsapp/Dockerfile` (GOWA tag + digest) and
 `stt/` (base digest, the `stt` dependency group with hashes in `uv.lock`, model revisions + sha256 in
-`fetch-models.py`); `test/static.sh` fails when they disagree. Renovate bumps them here; a site picks them up by moving
-its pin and deploying. State is on volumes, so containers are recreated freely; self-update is off in the image.
+`fetch-models.py`); `test/static.sh` fails when they disagree. They are bumped here on request; a site picks them up
+by moving its pin and deploying. State is on volumes, so containers are recreated freely; self-update is off in the image.
 OpenChamber bundles its OpenCode: `OPENCODE_VERSION` is the version in its `build/opencode-server/assets/manifest.json`.
