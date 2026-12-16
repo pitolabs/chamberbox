@@ -36,12 +36,23 @@ pinned Caddy image) and the compose file; `app` runs `./deploy.sh app`; `verify`
 
 ## Deploy
 
-`./deploy.sh app` (through `site.sh`) reads secrets from `CHAMBERBOX_ENV_FILE` with a strict parser (never sourced or
-printed), resolves the host (`CHAMBERBOX_HOST`, else `site.json` `host`), then: renders; creates `/opt/<name>` and
+`./deploy.sh app` (through `site.sh`) reads the secrets (never sourced or printed), resolves the host
+(`CHAMBERBOX_HOST`, else `site.json` `host`), then: renders; creates `/opt/<name>` and
 `/etc/<name>/secrets`; checks the front's network and every mounted volume exist; rsyncs the tree; pipes the secrets to
 `render-secrets.sh` on the host over ssh stdin; registers agent-sync's deploy key on the config repository (with
 `gh`, only with `agent.configRepo`); installs the backup and firewall units; builds the images on the host;
 `docker compose up -d --wait`; and recreates Caddy or oauth2-proxy when their bind-mounted files changed.
+
+The secrets come from exactly one source per run; setting both is an error:
+
+- `CHAMBERBOX_ENV_FILE` (default `./.env`): an env file of `KEY=value` lines (optional `export`, optional quotes,
+  `#` comments), read by a strict parser.
+- `CHAMBERBOX_SECRETS_SSM_PATH`: an SSM Parameter Store path such as `/acme/env/`, one SecureString (or String) parameter
+  per key, named `<path><KEY>` (`/acme/env/MODEL_KEY_ALEX`). `deploy.sh` runs
+  `aws ssm get-parameters-by-path --recursive --with-decryption` and hands the values to the script through a pipe,
+  never a command line or a file. `CHAMBERBOX_SECRETS_SSM_PROFILE` and `CHAMBERBOX_SECRETS_SSM_REGION` pick the AWS
+  profile and region (default: the AWS CLI's own). The caller needs `ssm:GetParametersByPath` on the path and
+  `kms:Decrypt` on the key that encrypts it; every parameter name under the path must be `A-Z`, `0-9`, `_` only.
 
 `./verify.sh` prints evidence for DNS, TLS, exposure, IPv6, the host firewall, the login gate, each box (health,
 versions, a model reply, agent instructions, isolation, mounts) and each opt-in, then `== result: N failure(s)`. The

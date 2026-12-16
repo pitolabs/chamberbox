@@ -31,8 +31,8 @@ layout. How to use them: the [guide](guide.md).
 |`unreachable`|`<ipv4>:<port>` list, default `[]`|verify proves every box fails to connect to each|
 |`homeAliases`|paths `/home/<dir>` other than `/home/box`, default `[]`|each box's home volume also mounted there (paths an older image wrote into configs)|
 
-The restic keys have fixed names in the env file: `RESTIC_AWS_ACCESS_KEY_ID`, `RESTIC_AWS_SECRET_ACCESS_KEY`,
-`RESTIC_PASSWORD`, `RESTIC_S3_BUCKET`, `RESTIC_S3_REGION`.
+The restic keys have fixed names in the secrets source (env file or SSM parameters): `RESTIC_AWS_ACCESS_KEY_ID`,
+`RESTIC_AWS_SECRET_ACCESS_KEY`, `RESTIC_PASSWORD`, `RESTIC_S3_BUCKET`, `RESTIC_S3_REGION`.
 
 ## `developers.json`
 

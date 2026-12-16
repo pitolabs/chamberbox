@@ -67,16 +67,20 @@ its own private repository) with two files:
 [{ "name": "alex", "email": "alex@example.com" }]
 ```
 
-(`developers.json`). Put the secrets in an env file (`OAUTH2_PROXY_CLIENT_ID`, `OAUTH2_PROXY_CLIENT_SECRET`,
-`MODEL_KEY_ALEX`, `RESTIC_AWS_ACCESS_KEY_ID`, `RESTIC_AWS_SECRET_ACCESS_KEY`, `RESTIC_PASSWORD`, `RESTIC_S3_BUCKET`,
-`RESTIC_S3_REGION`), add `https://alex.box.example.com/oauth2/callback` to the OAuth client, then from a checkout of
-this repository:
+(`developers.json`). Keep the secrets (`OAUTH2_PROXY_CLIENT_ID`, `OAUTH2_PROXY_CLIENT_SECRET`, `MODEL_KEY_ALEX`,
+`RESTIC_AWS_ACCESS_KEY_ID`, `RESTIC_AWS_SECRET_ACCESS_KEY`, `RESTIC_PASSWORD`, `RESTIC_S3_BUCKET`, `RESTIC_S3_REGION`)
+in one of two places: an env file, or SSM Parameter Store, one parameter per key under a path such as
+`/acme/env/`. Add `https://alex.box.example.com/oauth2/callback` to the OAuth client, then from a checkout of this
+repository:
 
 ```bash
 scripts/site.sh ../acmebox check                                 # render and validate
-CHAMBERBOX_ENV_FILE=~/acme.env scripts/site.sh ../acmebox app      # deploy
+CHAMBERBOX_ENV_FILE=~/acme.env scripts/site.sh ../acmebox app      # deploy, secrets from an env file
+CHAMBERBOX_SECRETS_SSM_PATH=/acme/env/ scripts/site.sh ../acmebox app   # deploy, secrets from SSM
 scripts/site.sh ../acmebox verify                                # prove it, against the live host
 ```
+
+Exactly one source is used per run; setting both variables is an error.
 
 Then open `https://alex.box.example.com`, sign in, and connect GitHub on OpenChamber's Integrations card. Your site
 also provides the boxes' OpenCode config (`box/opencode.json`, pointing at your model gateway with

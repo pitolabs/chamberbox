@@ -6,10 +6,15 @@
 #
 # Inputs:
 #   site.json, developers.json, apps.json   the site (scripts/render.ts validates them)
-#   CHAMBERBOX_ENV_FILE                      env file with the secrets (default ./.env), read by a strict parser: never
-#                                            sourced, never printed. Key names come from site.json "env"; the restic
-#                                            keys are RESTIC_AWS_ACCESS_KEY_ID, RESTIC_AWS_SECRET_ACCESS_KEY,
-#                                            RESTIC_PASSWORD, RESTIC_S3_BUCKET, RESTIC_S3_REGION.
+#   The secrets come from exactly one source per run; setting both is an error. Key names come from site.json "env"; the
+#   restic keys are RESTIC_AWS_ACCESS_KEY_ID, RESTIC_AWS_SECRET_ACCESS_KEY, RESTIC_PASSWORD, RESTIC_S3_BUCKET,
+#   RESTIC_S3_REGION. Neither source is ever sourced or printed.
+#   CHAMBERBOX_ENV_FILE                      an env file (default ./.env), read by a strict parser
+#   CHAMBERBOX_SECRETS_SSM_PATH              SSM Parameter Store path prefix, e.g. /acme/env/ : one parameter per key
+#                                            (/acme/env/MODEL_KEY_ALEX), read with the AWS CLI's
+#                                            get-parameters-by-path --recursive --with-decryption
+#   CHAMBERBOX_SECRETS_SSM_PROFILE           optional: AWS profile for that read (default: the AWS CLI's own)
+#   CHAMBERBOX_SECRETS_SSM_REGION            optional: AWS region for that read (default: the AWS CLI's own)
 #   CHAMBERBOX_HOST                          the Docker host (DNS name or IPv4); else site.json "host"
 #   CHAMBERBOX_SSH_KEY                       the only key ssh offers the host (default: ssh's own choice)
 # "whatsapp": true needs nothing here: render-secrets.sh generates each bridge's credential and gate token on the host.
@@ -20,7 +25,9 @@ set -euo pipefail
 umask 077
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-ENV_FILE=${CHAMBERBOX_ENV_FILE:-./.env}
+SSM_PATH=${CHAMBERBOX_SECRETS_SSM_PATH:-}
+SSM_PROFILE=${CHAMBERBOX_SECRETS_SSM_PROFILE:-}
+SSM_REGION=${CHAMBERBOX_SECRETS_SSM_REGION:-}
 SITE=$HERE/site.json
 DEVS=$HERE/developers.json
 APPS=$HERE/apps.json
@@ -29,9 +36,36 @@ log() { printf '[chamberbox] %s\n' "$*" >&2; }
 die() { printf '[chamberbox] ERROR: %s\n' "$*" >&2; exit 1; }
 tools() { local t; for t in "$@"; do command -v "$t" >/dev/null || die "missing tool: $t"; done; }
 
+# One source per run. SECRETS_FROM names it in messages.
+if [[ -n $SSM_PATH ]]; then
+  [[ -z ${CHAMBERBOX_ENV_FILE:-} ]] || die "CHAMBERBOX_ENV_FILE and CHAMBERBOX_SECRETS_SSM_PATH are both set: use one source"
+  [[ $SSM_PATH == */ ]] || SSM_PATH+=/
+  SECRETS_FROM="SSM $SSM_PATH"
+else
+  ENV_FILE=${CHAMBERBOX_ENV_FILE:-./.env}
+  SECRETS_FROM=$ENV_FILE
+fi
+
 envv() { local n="ENV_$1"; printf '%s' "${!n:-}"; }
-load_env() {
-  [[ -f $ENV_FILE ]] || die "$ENV_FILE not found (set CHAMBERBOX_ENV_FILE)"
+# Every parameter under $SSM_PATH becomes ENV_<KEY>. The values reach bun through a pipe (printf is a builtin), never a
+# command line or a file.
+load_env_ssm() {
+  local json key val aws_opts=()
+  [[ -z $SSM_PROFILE ]] || aws_opts+=(--profile "$SSM_PROFILE")
+  [[ -z $SSM_REGION ]] || aws_opts+=(--region "$SSM_REGION")
+  json=$(aws ssm get-parameters-by-path ${aws_opts[@]+"${aws_opts[@]}"} \
+    --path "$SSM_PATH" --recursive --with-decryption --output json) \
+    || die "cannot read the secrets in SSM $SSM_PATH (is the AWS session logged in for ${SSM_PROFILE:-the default profile}?)"
+  # shellcheck disable=SC2016  # the single-quoted text is JavaScript; its ${…} is not shell
+  while IFS= read -r -d '' key && IFS= read -r -d '' val; do
+    [[ $key =~ ^[A-Z0-9_]+$ ]] || die "unexpected parameter name under $SSM_PATH (A-Z, 0-9, _ only)"
+    printf -v "ENV_$key" '%s' "$val"
+  done < <(printf '%s' "$json" | SSM_PATH=$SSM_PATH bun -e '
+    const prefix = process.env.SSM_PATH;
+    for (const p of JSON.parse(await Bun.stdin.text()).Parameters) process.stdout.write(`${p.Name.slice(prefix.length)}\0${p.Value}\0`);')
+}
+load_env_file() {
+  [[ -f $ENV_FILE ]] || die "$ENV_FILE not found (set CHAMBERBOX_ENV_FILE, or CHAMBERBOX_SECRETS_SSM_PATH to read SSM)"
   local line key val re='^[[:space:]]*(export[[:space:]]+)?([A-Z0-9_]+)=(.*)$'
   while IFS= read -r line || [[ -n $line ]]; do
     [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
@@ -43,6 +77,7 @@ load_env() {
     printf -v "ENV_$key" '%s' "$val"
   done < "$ENV_FILE"
 }
+load_env() { if [[ -n $SSM_PATH ]]; then load_env_ssm; else load_env_file; fi; }
 
 site() { jq -r "$1 // empty" "$SITE"; }
 # Developer and app lists (bash 3.2 on macOS: no mapfile).
@@ -67,7 +102,7 @@ secret_lines() {
   for d in $(devs_with homeProxy); do pairs+=("RELAY_AUTHKEY_$d=$(key_for relayAuthKey "$d")"); done
   for d in $(devs_with fastmail); do pairs+=("FASTMAIL_API_TOKEN_$d=$(key_for fastmailToken "$d")"); done
   for k in "${pairs[@]}"; do
-    [[ -n $(envv "${k#*=}") ]] || die "${k#*=} missing or empty in $ENV_FILE"
+    [[ -n $(envv "${k#*=}") ]] || die "${k#*=} missing or empty in $SECRETS_FROM"
     printf '%s=%s\n' "${k%%=*}" "$(envv "${k#*=}")"
   done
 }
@@ -149,6 +184,7 @@ deploy_app() {
 case ${1:-} in
   app)
     tools bun jq ssh rsync dig
+    [[ -z $SSM_PATH ]] || tools aws
     [[ -z $(site .agent.configRepo) ]] || tools gh
     load_env
     deploy_app ;;

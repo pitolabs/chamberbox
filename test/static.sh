@@ -60,6 +60,7 @@ if grep -qE "\"caddy:$CADDY_VERSION-[^\"]*@sha256:" scripts/render.ts && grep -q
 if grep -qi 'oh-my-open\|omo' box/Dockerfile box/opencode.json; then fail "OMO referenced (not supported on OpenCode 2 yet)"; else pass "no OMO in the box"; fi
 if grep -vE '^\s*#' verify.sh deploy.sh scripts/site.sh | grep -qE '\bmapfile\b'; then fail "laptop scripts use mapfile (not in macOS bash 3.2)"; else pass "laptop scripts avoid mapfile (macOS bash 3.2)"; fi
 if grep -qE 'rsync .*--(chmod|chown|info|usermap|groupmap)' deploy.sh; then fail "rsync options unsupported by macOS openrsync"; else pass "rsync options macOS-safe"; fi
+if out=$(CHAMBERBOX_ENV_FILE=/nonexistent CHAMBERBOX_SECRETS_SSM_PATH=/example/ ./deploy.sh app 2>&1) || [[ $out != *"both set"* ]]; then fail "deploy.sh accepts two secret sources"; else pass "deploy.sh refuses two secret sources"; fi
 if grep -rqE '[0-9a-f]{64}' box/opencode.json oauth2-proxy/ site.json developers.json; then fail "key-like value in committed config"; else pass "no key-like values in committed config"; fi
 # Every replacement in box/retired-models.json must be a model the template seeds, or the migration drops the old
 # entry without adding anything; no retired model may still be seeded.
