@@ -257,10 +257,10 @@ done
 echo "== mcp (servers of other projects, developers.json mcp)"
 for d in $DEVS; do
   for m in $(devq "$d" '(.mcp // [])[] | "\(.name),\(.url)"'); do
-    mname=${m%%,*}; url=${m#*,}; upper=$(tr '[:lower:]' '[:upper:]' <<<"$mname")
+    mname=${m%%,*}; url=${m#*,}; upper=$(tr '[:lower:]-' '[:upper:]_' <<<"$mname")
     code=$(dc "exec -T box-$d curl -s -o /dev/null -w %{http_code} -m 10 -X POST $url" </dev/null 2>&1)
     if [[ $code == 401 ]]; then pass "box-$d: $mname refuses a missing token (401)"; else fail "box-$d -> $mname ($url): $code"; fi
-    cfgv=$(dc "exec -T box-$d jq -c '.mcp.servers.$mname.headers.Authorization' /home/box/.config/opencode/opencode.json" </dev/null 2>&1)
+    cfgv=$(dc "exec -T box-$d jq -c '.mcp.servers[\"$mname\"].headers.Authorization' /home/box/.config/opencode/opencode.json" </dev/null 2>&1)
     if [[ $cfgv == "\"Bearer {env:${upper}_MCP_TOKEN}\"" ]]; then pass "box-$d: OpenCode has the $mname server (token by reference)"; else fail "box-$d OpenCode $mname config: $cfgv"; fi
   done
 done

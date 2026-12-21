@@ -46,7 +46,7 @@ A list of at most 32 developers:
 |`fastmail`|boolean|the Fastmail gate|
 |`homeProxy`|boolean|Tailscale node + relay, `HOME_PROXY`|
 |`mounts`|at most 4 `{ "volume", "path" }`; `path` matches `^/workspace/[a-z0-9][a-z0-9._/-]*$`, not under `/workspace/whatsapp`, unique|external volumes in the box (`mount-<dev>-<i>`)|
-|`mcp`|at most 4 `{ "name", "url", "tokenFile", "container"? }`; `name` `^[a-z][a-z0-9]{1,30}$`, not `fastmail`, `stt`, `caddy` or `whatsapp…`; `url` `http://…`; `tokenFile` absolute|`<NAME>_MCP_URL` / `<NAME>_MCP_TOKEN`, an OpenCode MCP server|
+|`mcp`|at most 4 `{ "name", "url", "tokenFile", "container"? }`; `name` `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`, 2 to 31 characters, not `fastmail`, `stt`, `caddy` or `whatsapp…`; `url` `http://…`; `tokenFile` absolute|`<NAME>_MCP_URL` / `<NAME>_MCP_TOKEN` (`my-notes`: `MY_NOTES_…`), an OpenCode MCP server|
 
 `apps.json` (hosted apps, only without `front`): `name`, `host`, `port`, `slot` (0-15), `access` (`google` with
 `users`: behind the site's login, whichever provider; or `public`), `stt`. An app may not be named like a service or a

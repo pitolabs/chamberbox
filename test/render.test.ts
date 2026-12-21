@@ -600,7 +600,8 @@ describe("mcp (opt-in)", () => {
 
 	test("rejects bad names, reserved names, duplicates, non-http URLs and relative token files", () => {
 		expect(() => mcp([{ ...notes, name: "Notes" }])).toThrow(/name must match/);
-		expect(() => mcp([{ ...notes, name: "my-notes" }])).toThrow(/name must match/);
+		for (const name of ["n", "my--notes", "my-notes-", "-notes", "my_notes", `n${"o".repeat(31)}`])
+			expect(() => mcp([{ ...notes, name }])).toThrow(/name must match/);
 		for (const name of ["fastmail", "stt", "caddy", "whatsapp", "whatsappbot"])
 			expect(() => mcp([{ ...notes, name }])).toThrow(/reserved/);
 		expect(() => mcp([notes, notes])).toThrow(/used twice/);
@@ -618,6 +619,13 @@ describe("mcp (opt-in)", () => {
 		});
 		expect(y.services["box-ana-m"].environment).toEqual(boxEnv("ana-m"));
 		expect(rendered).not.toContain("NOTES_MCP_TOKEN=");
+	});
+	test("a hyphenated name is the OpenCode server name; its variables use `_`", () => {
+		const compose = Bun.YAML.parse(renderCompose(site, mcp([{ ...notes, name: "team-notes" }]))) as { services: Tree };
+		expect(compose.services["box-alex"].environment).toMatchObject({
+			TEAM_NOTES_MCP_URL: "http://notes:8080/mcp",
+			CHAMBERBOX_MCP_SERVERS: "team-notes",
+		});
 	});
 	test("no service is generated for it: the serving container joins from its own project", () => {
 		expect(Object.keys(y.services).filter((n) => n.includes("notes"))).toEqual([]);

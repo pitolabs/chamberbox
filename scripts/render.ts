@@ -166,6 +166,8 @@ const RESERVED_APP_NAMES =
 	/^(caddy|oauth2-proxy|stt|agent-sync|fastmail|home-proxy|whatsapp(-.*)?|(box|ts|ts-proxy|proxy-relay|fastmail|whatsapp)-.*)$/;
 /** MCP names a box already uses for its own sidecars, or that would clash with their variables. */
 const RESERVED_MCP_NAMES = /^(fastmail|stt|caddy|whatsapp.*)$/;
+/** An OpenCode MCP server name; its variables use envKey(name) (`my-notes` -> MY_NOTES_MCP_URL). */
+const MCP_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
 const SITE_NAME = /^[a-z][a-z0-9-]{1,30}$/;
 const HOSTNAME = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
@@ -387,8 +389,8 @@ function validateMcp(raw: unknown, where: string): Mcp[] {
 		for (const k of Object.keys(m))
 			if (!["name", "url", "tokenFile", "container"].includes(k)) throw new Error(`${at}: unknown key ${k}`);
 		const { name, url, tokenFile, container } = m;
-		if (typeof name !== "string" || !/^[a-z][a-z0-9]{1,30}$/.test(name))
-			throw new Error(`${at}.name must match ^[a-z][a-z0-9]{1,30}$`);
+		if (typeof name !== "string" || !MCP_NAME.test(name) || name.length < 2 || name.length > 31)
+			throw new Error(`${at}.name must match ${MCP_NAME.source} (2 to 31 characters)`);
 		if (RESERVED_MCP_NAMES.test(name)) throw new Error(`${at}.name ${name} is reserved for the box's own servers`);
 		if (names.has(name)) throw new Error(`${at}.name ${name} is used twice`);
 		names.add(name);
@@ -621,13 +623,13 @@ export function renderCompose(site: Site, devs: readonly Developer[], apps: read
 				.map(
 					(m) => `
       # MCP server ${m.name} (another project on this host), token in the env file below.
-      ${m.name.toUpperCase()}_MCP_URL: ${m.url}`,
+      ${envKey(m.name)}_MCP_URL: ${m.url}`,
 				)
 				.join("");
 			const servers = mcpServers(d);
 			const gateTokens = [
 				...wa.map((w) => `${w.envPrefix}_MCP_TOKEN`),
-				...servers.map((n) => `${n.toUpperCase()}_MCP_TOKEN`),
+				...servers.map((n) => `${envKey(n)}_MCP_TOKEN`),
 			];
 			const listed = [...wa.map((w) => w.alias), ...servers];
 			return `

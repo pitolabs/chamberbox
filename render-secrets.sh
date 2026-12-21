@@ -58,7 +58,7 @@ for d in "${FASTMAIL_DEVS[@]}"; do
   REQUIRED+=("FASTMAIL_API_TOKEN_$d")
 done
 for m in "${MCP[@]}"; do
-  [[ $m =~ ^([a-z][a-z0-9-]{1,30}):([a-z][a-z0-9]{1,30}):(/[A-Za-z0-9._/-]+)$ ]] || { echo "render-secrets: bad --mcp entry '$m'" >&2; exit 1; }
+  [[ $m =~ ^([a-z][a-z0-9-]{1,30}):([a-z][a-z0-9-]{1,30}):(/[A-Za-z0-9._/-]+)$ ]] || { echo "render-secrets: bad --mcp entry '$m'" >&2; exit 1; }
   [[ " $* " == *" ${BASH_REMATCH[1]} "* ]] || { echo "render-secrets: mcp developer '${BASH_REMATCH[1]}' is not a developer" >&2; exit 1; }
 done
 
@@ -141,12 +141,14 @@ for d in "${FASTMAIL_DEVS[@]}"; do
   BOX_TOKENS[$d]+="FASTMAIL_MCP_TOKEN=$token"$'\n'
 done
 # MCP servers of other projects: each box's client token is made by the serving project and kept in its tokenFile on
-# this host (a line TOKEN=<value>); here it is only copied into the box's env as <NAME>_MCP_TOKEN.
+# this host (a line TOKEN=<value>); here it is only copied into the box's env as <NAME>_MCP_TOKEN (upper-cased, `-` as
+# `_`, like scripts/render.ts envKey).
 for m in "${MCP[@]}"; do
   IFS=: read -r d n f <<<"$m"
   token=$(sed -n 's/^TOKEN=//p' "$f" 2>/dev/null || true)
   [[ $token =~ ^[A-Za-z0-9_-]{32,}$ ]] || { echo "render-secrets: no TOKEN=<value> line in $f for $d's mcp server $n; deploy its owner first" >&2; exit 1; }
-  BOX_TOKENS[$d]+="${n^^}_MCP_TOKEN=$token"$'\n'
+  key=${n^^}
+  BOX_TOKENS[$d]+="${key//-/_}_MCP_TOKEN=$token"$'\n'
 done
 # Speech-to-text: one token per developer, generated here once and kept in stt-<dev>.secrets. The shared stt service
 # gets all of them (it names the developer in its log); each box gets only its own. With a correction pass the stt
