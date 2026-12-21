@@ -126,8 +126,8 @@ tailnet.
 ## Speech-to-text (every box)
 
 One shared `stt` container serves `POST /v1/audio/transcriptions` to every box with its own token: OpenChamber's
-dictation (seeded once by `box/seed-voice.py`) and `chamberbox-transcribe <file>` for voice notes. NVIDIA Parakeet TDT
-0.6B v3 int8 on CPU, 25 languages detected per request, loaded on first use and stopped after 10 idle minutes (2 CPUs,
+dictation (seeded once by `box/seed-voice.py`) and `chamberbox-transcribe <file>` for voice notes. Parakeet Ultra
+(TDT 0.6B) int8 on CPU, 25 languages detected per request, loaded on first use and stopped after 10 idle minutes (2 CPUs,
 2 GB cap). With `site.json` `stt` (an OpenAI-compatible chat completions URL and model, key under `env.sttFixKey`)
 each transcript goes through a correction pass with `stt/vocabulary.txt`; only text leaves the host, and the raw
 transcript is used whenever the pass fails, is slow, is cut short or changes the meaning. Measurements and design:

@@ -96,6 +96,35 @@ class CorrectTest(unittest.TestCase):
         self.s.correct(long)
         self.assertGreaterEqual(FakeRouter.seen[-1]["max_tokens"], 3 * len(long.split()))
 
+    def test_few_shot_and_reasoning_effort_reach_the_request(self):
+        FakeRouter.reply = completion(RAW, "stop")
+        self.s.correct(RAW)
+        self.assertNotIn("reasoning_effort", FakeRouter.seen[-1])
+        self.assertEqual(len(FakeRouter.seen[-1]["messages"]), 2)
+        self.s.FIX_FEW_SHOT, self.s.FIX_REASONING_EFFORT = True, "none"
+        try:
+            self.s.correct(RAW)
+        finally:
+            self.s.FIX_FEW_SHOT, self.s.FIX_REASONING_EFFORT = False, ""
+        self.assertEqual(FakeRouter.seen[-1]["reasoning_effort"], "none")
+        self.assertEqual(len(FakeRouter.seen[-1]["messages"]), 2 + 2 * len(self.s.FEW_SHOT))
+
+    def test_deadline_grows_with_the_transcript(self):
+        # A long note's correction takes longer than a short one's; a fixed 4 s sent long notes out uncorrected.
+        FakeRouter.reply = completion(RAW, "stop")
+        seen = []
+        real = self.s.urllib.request.urlopen
+        self.s.urllib.request.urlopen = lambda req, timeout: seen.append(timeout) or real(req, timeout=timeout)
+        try:
+            self.s.correct(RAW)
+            self.s.correct(" ".join([RAW] * 10))
+            self.s.correct(" ".join([RAW] * 400))
+        finally:
+            self.s.urllib.request.urlopen = real
+        self.assertAlmostEqual(seen[0], self.s.FIX_TIMEOUT + self.s.FIX_TIMEOUT_PER_WORD * len(RAW.split()))
+        self.assertGreater(seen[1], seen[0] + 5)
+        self.assertEqual(seen[2], self.s.FIX_TIMEOUT_MAX)
+
     def test_answer_instead_of_correction_keeps_raw(self):
         FakeRouter.reply = completion(
             "I'm Claude, an AI assistant. I can't open pull requests or run deployments on "

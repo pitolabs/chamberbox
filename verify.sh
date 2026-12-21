@@ -401,7 +401,7 @@ PROBE
   done
 done
 
-echo "== speech-to-text (shared stt, Parakeet v3 int8)"
+echo "== speech-to-text (shared stt, Parakeet Ultra int8)"
 st=$(dc "ps --format '{{.Service}} {{.State}} {{.Health}}' stt" </dev/null)
 if grep -q "^stt running healthy" <<<"$st"; then pass "stt healthy"; else fail "stt: $st"; fi
 ro=$(vm "sudo docker inspect $NAME-stt-1 --format '{{.HostConfig.ReadonlyRootfs}} {{.Config.User}} {{.HostConfig.CapDrop}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}'")

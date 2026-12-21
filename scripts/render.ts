@@ -43,7 +43,7 @@
 // tools only: Fastmail's "Make changes" scope (needed for drafts) also allows deleting and moving mail, so those are
 // refused here. It sits on box-<dev> under the alias fastmail; the box never holds the Fastmail token.
 //
-// Speech-to-text (every developer): one shared stt container (stt/, Parakeet v3 int8 on CPU) serves an OpenAI-compatible
+// Speech-to-text (every developer): one shared stt container (stt/, Parakeet Ultra int8 on CPU) serves an OpenAI-compatible
 // /v1/audio/transcriptions to every box: OpenChamber's dictation ("server" provider) and chamberbox-transcribe (WhatsApp
 // voice notes). It sits on every box network under the alias stt, like Caddy, and serves that one route, each box with
 // its own token; it holds no volume and no secret but those tokens (and the optional correction key), and downloads
@@ -99,8 +99,11 @@ export interface Site {
 	};
 	/** The variable a box's OpenCode config reads its model key from. */
 	model: { keyEnv: string };
-	/** The speech-to-text correction pass (an OpenAI-compatible chat completions URL and model). */
-	stt?: { fixUrl: string; fixModel: string };
+	/**
+	 * The speech-to-text correction pass (an OpenAI-compatible chat completions URL and model), optionally with the
+	 * worked examples (fewShot) and a reasoning_effort for the model; stt/README.md has the measurements behind them.
+	 */
+	stt?: { fixUrl: string; fixModel: string; fewShot?: boolean; reasoningEffort?: string };
 	agent: { sharedRepo: string; configRepo?: string; layer?: string };
 	relay?: { target: string; tag: string };
 	blockedNetworks: string[];
@@ -282,13 +285,24 @@ export function validateSite(raw: unknown): Site {
 	if (raw.stt !== undefined) {
 		if (!isObject(raw.stt)) bad("stt", "must be an object");
 		const s = raw.stt as Record<string, unknown>;
-		keys(s, "stt.", ["fixUrl", "fixModel"], ["fixUrl", "fixModel"]);
+		keys(s, "stt.", ["fixUrl", "fixModel", "fewShot", "reasoningEffort"], ["fixUrl", "fixModel"]);
 		if (typeof s.fixUrl !== "string" || !/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[A-Za-z0-9._~/-]*)?$/.test(s.fixUrl))
 			bad("stt.fixUrl", "must be an https:// URL");
 		if (typeof s.fixModel !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/.test(s.fixModel))
 			bad("stt.fixModel", "must be a model id");
+		if (s.fewShot !== undefined && typeof s.fewShot !== "boolean") bad("stt.fewShot", "must be true or false");
+		if (
+			s.reasoningEffort !== undefined &&
+			(typeof s.reasoningEffort !== "string" || !/^[a-z]{1,20}$/.test(s.reasoningEffort))
+		)
+			bad("stt.reasoningEffort", "must be a reasoning_effort level, e.g. none or low");
 		if (e.sttFixKey === undefined) bad("env.sttFixKey", "is required when stt is set");
-		stt = { fixUrl: s.fixUrl as string, fixModel: s.fixModel as string };
+		stt = {
+			fixUrl: s.fixUrl as string,
+			fixModel: s.fixModel as string,
+			...(s.fewShot !== undefined ? { fewShot: s.fewShot as boolean } : {}),
+			...(s.reasoningEffort !== undefined ? { reasoningEffort: s.reasoningEffort as string } : {}),
+		};
 	} else if (e.sttFixKey !== undefined) bad("env.sttFixKey", "is only used with stt");
 
 	if (!isObject(raw.agent)) bad("agent", "must be an object");
@@ -920,7 +934,7 @@ services:
       edge: { ipv4_address: 172.31.128.11 }
 
   stt:
-    # Speech-to-text for every box (stt/server.py, built on the host): Parakeet TDT 0.6B v3 int8, EN + pt-BR and 23
+    # Speech-to-text for every box (stt/server.py, built on the host): Parakeet Ultra int8 (TDT 0.6B), EN + pt-BR and 23
     # more languages, detected per request${site.stt ? ", then an LLM pass that fixes misheard terms (text only)" : ""}. One
     # worker process, 2 threads, loaded on first use and stopped after 10 idle minutes. Serves
     # /v1/audio/transcriptions only, with each box's (and each stt-enabled hosted app's) own token.
@@ -1177,6 +1191,8 @@ NAME=${site.name}
 MODEL_KEY_ENV=${site.model.keyEnv}
 STT_FIX_URL=${site.stt?.fixUrl ?? ""}
 STT_FIX_MODEL=${site.stt?.fixModel ?? ""}
+STT_FIX_FEW_SHOT=${site.stt?.fewShot ? 1 : ""}
+STT_FIX_REASONING_EFFORT=${site.stt?.reasoningEffort ?? ""}
 AGENT_CONFIG=${site.agent.configRepo ? 1 : 0}
 BLOCKED_NETWORKS="${site.blockedNetworks.join(" ")}"
 `;

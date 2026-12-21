@@ -10,8 +10,8 @@ and why, and what is still open. Operating notes (setup, limits, security) are i
 box-<dev>: OpenChamber dictation ("server" provider) ─┐
        chamberbox-transcribe <file> (voice notes)   ──┴─ http://stt:8000/v1, Bearer box token
                                                           │
-stt: server.py ── Parakeet TDT 0.6B v3 int8 (ONNX, CPU) ──┤ audio stays on the VM
-               └─ claude-haiku-4-5 on a gateway ──────────┘ text only, own client key, raw kept on any doubt
+stt: server.py ── Parakeet Ultra int8 (ONNX, CPU) ─────────┤ audio stays on the VM
+               └─ an LLM on a gateway (site.json stt) ────┘ text only, own client key, raw kept on any doubt
 ```
 
 | Piece | File |
@@ -21,7 +21,7 @@ stt: server.py ── Parakeet TDT 0.6B v3 int8 (ONNX, CPU) ──┤ audio stay
 | Python packages, pinned by hash (the `stt` group of the root `pyproject.toml`, locked in `uv.lock`; the Dockerfile exports it) | `../pyproject.toml`, `../uv.lock` |
 | Words the correction pass should spell right | `vocabulary.txt` |
 | Regression tests for the correction pass (fake model gateway; CI runs them) | `test_correct.py` |
-| Accuracy evaluation: harness, sentences, clip generators | `eval/` |
+| Accuracy evaluation: harness, sentences, clip generators (`make-dictation.py` macOS voices, `make-dictation-piper.py` open voices) | `eval/` |
 
 ## Timeline
 
@@ -31,6 +31,8 @@ stt: server.py ── Parakeet TDT 0.6B v3 int8 (ONNX, CPU) ──┤ audio stay
 | 2026-10-14 | onnx-asr 0.10.1 → 0.12.0; Silero VAD moved to `istupakov/silero-vad-onnx` (what onnx-asr 0.11+ expects) |
 | 2026-10-14 | Correction pass: Parakeet transcript → claude-haiku-4-5 on the model gateway with `vocabulary.txt` |
 | 2026-10-14 | Correction kept only when the reply finished (`finish_reason: stop`); token budget grows with the text |
+| 2026-12-21 | Parakeet v3 → Parakeet Ultra (v3's pinned revision had left Hugging Face); VAD `batch_size` 2 → 1 |
+| 2026-12-21 | `site.json` `stt.fewShot` / `stt.reasoningEffort`; correction deadline grows with the text (4 s + 0.04 s/word, ≤ 30 s) |
 
 ## Decisions
 
@@ -156,6 +158,49 @@ Safety, each found while testing:
 - **Key:** `stt` has its own model-gateway client key (`CHAMBERBOX_STT_FIX_KEY`), never a developer's;
   `render-secrets.sh` refuses a reused one.
 
+### 5. Parakeet Ultra, and a correction model per site (2026-12-21)
+
+The pinned v3 revision (`8f23f0c…`) was gone from Hugging Face, so the image no longer built. Its replacement is
+[Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra) (Moondream's post-training of v3, CC-BY-4.0,
+same architecture and vocabulary) in onnx-asr's layout (`maaaaat/parakeet-ultra-onnx`, int8 encoder, float32
+decoder), loaded as the generic `nemo-conformer-tdt`. Measured on an arm64 box (4 cores, 2 ONNX threads), one model
+at a time, the same clips for both; dictation = `make-dictation-piper.py` (30 clips), FLEURS = the 60 below:
+
+| Model | Dictation WER (raw) | Vocabulary terms | FLEURS WER | FLEURS pt_br / en_us | 5.5 min of pt-BR | Worker peak RSS |
+|---|---|---|---|---|---|---|
+| Parakeet v3 int8 | 30.9% | 35/85 | 6.1% | 4.7% / 9.2% | 35 s | 1.24 GB (`batch_size=2`) |
+| **Parakeet Ultra int8** | **26.2%** | **40/85** | **4.9%** | **4.0% / 6.7%** | 44–47 s | 1.73 GB at 2, **1.58 GB at 1** |
+
+Ultra is ~30% slower and its float32 decoder needs more memory: `batch_size=1` keeps a long note well under the
+2 GB limit at no cost in speed. Short dictations are unaffected (a 5 s clip: ~0.5 s).
+
+Correction models on Ultra's raw transcripts (`eval.py`, 3 requests in flight; 8 in flight made the gateway fail
+some models' requests at once, which the harness counts as raw). `effort=none` is `reasoning_effort: none`: without
+it GPT-6 Luna spends the whole ~400-token budget reasoning and returns nothing (`finish_reason: length`), and the
+GPT-6.x models reason before every one-line answer. Two runs on the earlier Piper clips agree within ±1 point.
+
+| Configuration | Dictation WER | Vocabulary terms | FLEURS WER | Worse than raw | Latency p50 / p90 | Cost per short / 380-word dictation |
+|---|---|---|---|---|---|---|
+| raw | 26.2% | 40/85 | 4.9% | n/a | n/a | n/a |
+| gpt-6.3-astra, effort none, few-shot | 8.9% | 82/85 | 3.1% | 0 | 2.5 s / 3.4 s | $0.0050 / $0.027 |
+| **gpt-6.2-sol, effort none** | **9.3%** | **80/85** | **3.3%** | **0** | **1.7 s / 2.2 s** | **$0.0012 / $0.0068** |
+| gpt-6.2-sol, effort none, few-shot | 10.6% | 81/85 | 3.1% | 0 | 1.7 s / 2.1 s | $0.0012 / $0.0068 |
+| gpt-6-luna, budget 3000 | 14.4% | 75/85 | 3.4% | 0 | 2.2 s / 4.5 s | $0.0001 / $0.0003 |
+| claude-haiku-4-5 | 16.3% | 76/85 | 3.8% | 1 | 0.7 s / 0.7 s | $0.0008 / $0.0043 |
+| claude-haiku-4-5, few-shot | 15.9% | 77/85 | 4.5% | 0 | 0.6 s / 0.7 s | $0.0008 / $0.0043 |
+
+Costs: tokens measured on real calls (~470 prompt tokens of instructions, then ~1.3 output tokens per word) at
+OpenAI and Anthropic list prices; the instructions are too short for prompt caching to apply. Also tried, on the
+earlier clips: gpt-6.2-astra (as good as 6.3-astra, same price), gpt-6.1-terra 11.4%, gpt-6.1-sol 11.8%,
+gpt-6-astra 12.5%, gpt-5.6-luna 14.8%, claude-sonnet-4-6 13.7%, claude-sonnet-5-5 (effort none) 16.1%;
+claude-haiku-5-5 answers dictated requests even with effort none, and kimi was not retried.
+
+GPT-6.2 Sol without examples is the choice for the reference site: within half a point of 6.3 Astra at a quarter
+of its price, and a second faster. Few-shot helps 6.3 Astra and Haiku but not Sol. Long notes take longer to
+correct (245 words: ~7 s on Sol), so the deadline now grows with the text instead of a fixed 4 s that sent them
+out uncorrected. On v3's raw transcripts the same Sol configuration reached 12.9%: the model swap and the correction
+add up.
+
 ## Evaluation (`eval/`)
 
 ```bash
@@ -164,15 +209,19 @@ docker build -t chamberbox-stt:local stt
 T=$(openssl rand -hex 32)
 docker run -d --name stt-eval -p 127.0.0.1:18000:8000 -e CHAMBERBOX_STT_TOKEN_EVAL=$T chamberbox-stt:local   # no fix settings: raw
 STT_URL=http://127.0.0.1:18000/v1 STT_TOKEN=$T CHAMBERBOX_STT_FIX_URL=<chat completions URL> \
-  CHAMBERBOX_STT_FIX_KEY=<stt fix key> python3 stt/eval/eval.py --models claude-haiku-4-5-20251001 --out /tmp/stt-eval.json
+  CHAMBERBOX_STT_FIX_KEY=<stt fix key> python3 stt/eval/eval.py --models gpt-6.2-sol+effort=none,claude-haiku-4-5-20251001+few-shot --out /tmp/stt-eval.json
 docker rm -f stt-eval
 ```
 
+- A `--models` entry is `MODEL`, plus any of `+few-shot`, `+effort=LEVEL` (`reasoning_effort`: none … max) and
+  `+budget=N` (reply tokens before the per-word allowance; default 400), the same knobs as `site.json` `stt`.
+
 - Corrections run through this checkout's `server.py` and `vocabulary.txt`, so a prompt or vocabulary change is
   measured before it is deployed.
-- **Dictation set** (`eval/sentences.json` → `eval/audio/dictation/`, 44 clips): synthetic macOS voices with light
-  room noise. The clips are not committed (macOS system voices may not be redistributed): generate them with
-  `eval/make-dictation.py` (macOS) before the first run. The sentences were written knowing the vocabulary, so
+- **Dictation set** (`eval/sentences.json` → `eval/audio/dictation/`): synthetic voices with light room noise, not
+  committed. `eval/make-dictation.py` (macOS voices, 44 clips; they may not be redistributed) or
+  `eval/make-dictation-piper.py` (open Piper voices at a pinned revision, any OS, 30 clips, identical on every
+  run); scores from the two are not comparable. The sentences were written knowing the vocabulary, so
   this is the **best case** for the correction pass.
 - **FLEURS set:** real speakers reading news text; it checks that the pass never damages plain speech.
   `fetch-fleurs.py` pins dataset revision `70bb2e84b976b7e960aa89f1c648e09c59f894dd` (google/fleurs `main` on
@@ -187,6 +236,8 @@ docker rm -f stt-eval
 - **Browser resampling:** OpenChamber downsamples the mic (48 kHz) to 16 kHz with plain linear interpolation, in the
   browser; not something stt can change.
 - **Cold start:** the first dictation after 10 idle minutes waits ~4–5 s for the model. Keeping it loaded costs
-  ~1.2 GB of RAM all day.
+  ~1.4 GB of RAM all day.
+- **Ultra on the VM itself:** speed and memory above are from an arm64 box, not the Hetzner CAX21; a site's verify
+  transcribes its voice samples on the VM.
 - **Hosted fallback, if needed:** Groq `whisper-large-v3-turbo` ($0.04/h, vocabulary prompt) or OpenAI
   `gpt-transcribe` ($0.27/h, `keywords`). OpenAI's `whisper-1` and `gpt-4o-*-transcribe` are removed 2027-02-26.

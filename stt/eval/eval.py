@@ -144,7 +144,8 @@ def main():
         flush=True,
     )
 
-    # A config is MODEL or MODEL+few-shot, optionally +budget=N (base reply tokens before the per-word allowance).
+    # A config is MODEL or MODEL+few-shot, optionally +budget=N (base reply tokens before the per-word allowance) and
+    # +effort=LEVEL (reasoning_effort).
     configs = [m for m in args.models.split(",") if m]
     if configs and not (server.FIX_URL and server.FIX_KEY):
         sys.exit("eval: CHAMBERBOX_STT_FIX_URL and CHAMBERBOX_STT_FIX_KEY are needed for --models")
@@ -153,6 +154,7 @@ def main():
         server.FIX_MODEL = model
         server.FIX_FEW_SHOT = "few-shot" in opts
         server.FIX_BUDGET_BASE = next((int(o[7:]) for o in opts if o.startswith("budget=")), 400)
+        server.FIX_REASONING_EFFORT = next((o[7:] for o in opts if o.startswith("effort=")), "")
 
         def run(r):
             t = time.time()

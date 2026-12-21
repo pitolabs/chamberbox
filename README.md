@@ -22,7 +22,7 @@ on one Docker host.
   and PID caps; a host firewall keeps boxes off the host and off private networks you name.
 - 🔑 **A model key per developer**: each box holds only its own key, so one developer is revoked without touching the
   others; any OpenAI-compatible gateway works.
-- 🎙️ **Speech-to-text built in**: one shared Parakeet v3 container on CPU for dictation and voice notes in 25 languages,
+- 🎙️ **Speech-to-text built in**: one shared Parakeet Ultra container on CPU for dictation and voice notes in 25 languages,
   with an optional LLM pass that fixes your team's jargon.
 - 🛡️ **Gated integrations (opt-in)**: the developer's own WhatsApp (linked device, paired from a panel in OpenChamber)
   and Fastmail through allowlist gates that refuse deletes and admin actions; MCP servers and volumes from other

@@ -23,7 +23,7 @@ layout. How to use them: the [guide](guide.md).
 |`env.sttFixKey`|env key name; required exactly when `stt` is set|the correction pass's own key|
 |`env.fastmailToken`, `env.relayAuthKey`|env key names; required when a developer has `fastmail` / `homeProxy`; without `{DEV}` only when exactly one developer uses the feature|Fastmail API token, Tailscale auth key|
 |`model.keyEnv` (required)|`^[A-Z][A-Z0-9_]*$`|the variable the box's OpenCode config reads its key from|
-|`stt`|`{ "fixUrl": "https://…", "fixModel": "…" }`|the correction pass; absent = raw transcripts|
+|`stt`|`{ "fixUrl": "https://…", "fixModel": "…" }`, optional `"fewShot": true`, `"reasoningEffort": "none"`|the correction pass; absent = raw transcripts. `fewShot` sends `server.py`'s worked examples; `reasoningEffort` is passed to the model as `reasoning_effort`|
 |`agent.sharedRepo` (required)|https git URL|shared instructions and skills|
 |`agent.configRepo`, `agent.layer`|both or neither; `git@github.com:<owner>/<repo>.git`|config repository and the layer its installer builds|
 |`relay`|`{ "target": "<ipv4>:<port>", "tag": "tag:…" }`; required with `homeProxy`|home-proxy relay target and Tailscale tag|
@@ -61,7 +61,7 @@ developer's `mcp` server.
 |`docker-compose.yml`|the project: caddy, oauth2-proxy, stt, agent-sync, one box per developer, opt-in sidecars|
 |`Caddyfile`|one site per box (and per hosted app); with `front`, plain-HTTP sites on `:8080` and the ask site on `:8081`|
 |`developers.emails`|oauth2-proxy's allowlist|
-|`site.env`|`NAME`, `MODEL_KEY_ENV`, `STT_FIX_URL`, `STT_FIX_MODEL`, `AGENT_CONFIG`, `BLOCKED_NETWORKS`, sourced by the host scripts|
+|`site.env`|`NAME`, `MODEL_KEY_ENV`, `STT_FIX_URL`, `STT_FIX_MODEL`, `STT_FIX_FEW_SHOT`, `STT_FIX_REASONING_EFFORT`, `AGENT_CONFIG`, `BLOCKED_NETWORKS`, sourced by the host scripts|
 |`systemd/<name>-backup.service`, `.timer`, `<name>-box-fw.service`|nightly backup at 02:20 UTC; the host firewall before Docker|
 
 Subnets, inside the host firewall's 172.31.128.0/17: edge `.128`, boxes `.129`-`.160`, agent-sync `.193`, hosted apps

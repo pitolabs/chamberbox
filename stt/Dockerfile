@@ -1,4 +1,4 @@
-# chamberbox speech-to-text: server.py (OpenAI-compatible /v1/audio/transcriptions) with NVIDIA Parakeet TDT 0.6B v3
+# chamberbox speech-to-text: server.py (OpenAI-compatible /v1/audio/transcriptions) with Parakeet Ultra (TDT 0.6B)
 # int8 on CPU through onnx-asr + ONNX Runtime. Python packages pinned by hash, model files by revision + sha256 and
 # baked in, so the running service downloads nothing. Built on the VM; one container shared by every box.
 # Build from the repository root: docker build -f stt/Dockerfile -t chamberbox-stt:local .

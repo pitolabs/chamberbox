@@ -227,7 +227,7 @@ jobs:
           done
           docker logs fm 2>&1 | tail -5
           docker rm -f fm
-      - name: Build speech-to-text image (Parakeet v3 int8, models by sha256)
+      - name: Build speech-to-text image (Parakeet Ultra int8, models by sha256)
         run: docker build -f stt/Dockerfile -t chamberbox-stt:local . # root context: the packages come from uv.lock
       - name: Speech-to-text refuses to start without tokens or with half a correction setup, refuses bad tokens and other routes, transcribes EN + pt-BR
         run: |

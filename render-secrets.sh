@@ -159,6 +159,7 @@ if [[ -n $STT_FIX_URL ]]; then
   [[ ${V[STT_FIX_KEY]} =~ ^[A-Za-z0-9_-]{32,}$ ]] || { echo "render-secrets: STT_FIX_KEY must be >=32 chars of [A-Za-z0-9_-]" >&2; exit 1; }
   [[ -z ${seen[${V[STT_FIX_KEY]}]:-} ]] || { echo "render-secrets: STT_FIX_KEY is ${seen[${V[STT_FIX_KEY]}]}'s model key; stt needs its own" >&2; exit 1; }
   printf 'CHAMBERBOX_STT_FIX_URL=%s\nCHAMBERBOX_STT_FIX_KEY=%s\nSTT_FIX_MODEL=%s\n' "$STT_FIX_URL" "${V[STT_FIX_KEY]}" "$STT_FIX_MODEL" >> "$tmp/stt.env"
+  printf 'STT_FIX_FEW_SHOT=%s\nSTT_FIX_REASONING_EFFORT=%s\n' "${STT_FIX_FEW_SHOT:-}" "${STT_FIX_REASONING_EFFORT:-}" >> "$tmp/stt.env"
 fi
 for d in "$@"; do
   keep=$SECRETS_DIR/stt-$d.secrets

@@ -4,9 +4,10 @@
 Serves POST /v1/audio/transcriptions (multipart: file, plus the usual OpenAI fields) and GET /health, nothing else.
 OpenChamber's "server" dictation provider and the box's chamberbox-transcribe helper (WhatsApp voice notes) both use it.
 
-- Model: NVIDIA Parakeet TDT 0.6B v3, int8, on CPU through onnx-asr. It detects the language itself (25 European
-  languages, English and Portuguese included), so `language`, `prompt` and `model` are accepted and ignored; there is
-  one model and no way to pick or download another. Files are baked into the image (stt/fetch-models.py).
+- Model: Parakeet Ultra (Moondream's post-training of NVIDIA Parakeet TDT 0.6B v3), int8, on CPU through onnx-asr.
+  It detects the language itself (25 European languages, English and Portuguese included), so `language`, `prompt`
+  and `model` are accepted and ignored; there is one model and no way to pick or download another. Files are baked
+  into the image (stt/fetch-models.py).
 - Auth: every developer has their own token (CHAMBERBOX_STT_TOKEN_<DEV> in the env file); a request without a valid one
   gets 401. The log names the developer, the audio length and the time taken, never the audio or the text.
 - Resources: inference runs in a worker process, one request at a time, with STT_THREADS ONNX threads. The worker
@@ -17,9 +18,11 @@ OpenChamber's "server" dictation provider and the box's chamberbox-transcribe he
   goes through a small LLM behind that OpenAI-compatible chat endpoint (the site's model gateway) that fixes
   misheard technical terms and names ("pulo recuesti" -> "pull request"), with the
   vocabulary in vocabulary.txt. Only the text leaves the VM, never the audio. The raw transcript is kept when the
-  call fails, takes longer than STT_FIX_TIMEOUT, ends other than with finish_reason "stop" (a reply cut at max_tokens
-  would drop the end of the dictation), or returns something that is no longer the same utterance (the model
-  answering the dictation instead of correcting it, an empty reply, a rewrite).
+  call fails, takes longer than STT_FIX_TIMEOUT plus STT_FIX_TIMEOUT_PER_WORD per word (at most 30 s), ends other
+  than with finish_reason "stop" (a reply cut at max_tokens would drop the end of the dictation), or returns
+  something that is no longer the same utterance (the model answering the dictation instead of correcting it, an
+  empty reply, a rewrite). STT_FIX_FEW_SHOT=1 adds worked examples; STT_FIX_REASONING_EFFORT is sent as
+  reasoning_effort.
 
 `server.py --worker` is that worker: it reads length-prefixed requests on stdin and answers one JSON line each.
 """
@@ -40,8 +43,8 @@ import unicodedata
 import urllib.request
 
 LISTEN = ("0.0.0.0", 8000)
-MODEL_NAME = "parakeet-tdt-0.6b-v3"
-PARAKEET_DIR = "/opt/models/parakeet-tdt-0.6b-v3"
+MODEL_NAME = "parakeet-ultra"
+PARAKEET_DIR = "/opt/models/parakeet-ultra"
 SILERO_DIR = "/opt/models/silero-vad"
 MAX_BODY = 25 << 20  # OpenAI's own upload limit
 MAX_AUDIO_SECONDS = float(os.environ.get("STT_MAX_AUDIO_SECONDS", "1800"))
@@ -54,8 +57,13 @@ FIX_URL = os.environ.get("CHAMBERBOX_STT_FIX_URL", "")
 FIX_KEY = os.environ.get("CHAMBERBOX_STT_FIX_KEY", "")
 FIX_MODEL = os.environ.get("STT_FIX_MODEL", "")
 FIX_TIMEOUT = float(os.environ.get("STT_FIX_TIMEOUT", "4"))
+# GPT models write ~30 words/s: 245 words took ~8 s, so a fixed deadline sent long notes out uncorrected.
+FIX_TIMEOUT_PER_WORD = float(os.environ.get("STT_FIX_TIMEOUT_PER_WORD", "0.04"))
+FIX_TIMEOUT_MAX = 30.0  # 5.5 min of speech (~800 words) corrected in ~18 s; callers such as web apps time out at 60 s
 FIX_BUDGET_BASE = int(os.environ.get("STT_FIX_BUDGET_BASE", "400"))
 FIX_FEW_SHOT = os.environ.get("STT_FIX_FEW_SHOT", "") == "1"
+# Sent as reasoning_effort when set ("none" for GPT models that otherwise think before a one-line answer).
+FIX_REASONING_EFFORT = os.environ.get("STT_FIX_REASONING_EFFORT", "")
 VOCABULARY = "/usr/local/lib/chamberbox/vocabulary.txt"
 
 
@@ -140,14 +148,16 @@ def correct(text):
     # reason before answering). A reply cut short (finish_reason "length") would silently drop the end of the
     # dictation, so only a complete ("stop") reply is used.
     budget = min(16000, FIX_BUDGET_BASE + 4 * len(text.split()))
-    body = json.dumps(
-        {"model": FIX_MODEL, "temperature": 0, "max_tokens": budget, "messages": fix_messages(text, FIX_FEW_SHOT)}
-    ).encode()
+    payload = {"model": FIX_MODEL, "temperature": 0, "max_tokens": budget, "messages": fix_messages(text, FIX_FEW_SHOT)}
+    if FIX_REASONING_EFFORT:
+        payload["reasoning_effort"] = FIX_REASONING_EFFORT
+    body = json.dumps(payload).encode()
     req = urllib.request.Request(
         FIX_URL, body, {"Content-Type": "application/json", "Authorization": f"Bearer {FIX_KEY}"}
     )
     try:
-        with urllib.request.urlopen(req, timeout=FIX_TIMEOUT) as r:
+        deadline = min(FIX_TIMEOUT_MAX, FIX_TIMEOUT + FIX_TIMEOUT_PER_WORD * len(text.split()))
+        with urllib.request.urlopen(req, timeout=deadline) as r:
             choice = json.load(r)["choices"][0]
         reply, finish = choice["message"]["content"] or "", choice.get("finish_reason")
     except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
@@ -179,11 +189,13 @@ def worker_main():
     so.inter_op_num_threads = 1
     so.enable_cpu_mem_arena = False  # the arena keeps a long note's peak (+600 MB) for the worker's lifetime
     t0 = time.monotonic()
-    asr = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v3", PARAKEET_DIR, quantization="int8", sess_options=so)
+    # The generic TDT type: Ultra is not one of onnx-asr's named models; config.json in PARAKEET_DIR describes it.
+    asr = onnx_asr.load_model("nemo-conformer-tdt", PARAKEET_DIR, quantization="int8", sess_options=so)
     vad = onnx_asr.load_vad("silero", SILERO_DIR, sess_options=so)
-    # batch_size bounds peak memory: onnx-asr decodes 8 segments of up to 20 s at once by default (~2 GB).
+    # batch_size bounds peak memory: onnx-asr decodes 8 segments of up to 20 s at once by default (~2 GB). Ultra's
+    # float32 decoder peaks higher than v3's: 5.5 min of audio took 1.73 GB at 2, 1.58 GB at 1 (and was no slower).
     segmented = asr.with_vad(
-        vad, batch_size=2, max_speech_duration_s=20, min_silence_duration_ms=300, speech_pad_ms=100
+        vad, batch_size=1, max_speech_duration_s=20, min_silence_duration_ms=300, speech_pad_ms=100
     )
     log(f"worker: model loaded in {time.monotonic() - t0:.1f}s ({THREADS} threads)")
 

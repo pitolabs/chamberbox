@@ -116,6 +116,10 @@ describe("validateSite", () => {
 		expect(() => siteWith({ stt: { fixUrl: "https://llm.example.com/v1/chat/completions", fixModel: "m1" } })).toThrow(
 			/sttFixKey/,
 		);
+		const fix = { fixUrl: "https://llm.example.com/v1/chat/completions", fixModel: "m1" };
+		const key = { ...RAW_SITE.env, sttFixKey: "STT_FIX" };
+		expect(() => siteWith({ env: key, stt: { ...fix, fewShot: "yes" } })).toThrow(/stt\.fewShot/);
+		expect(() => siteWith({ env: key, stt: { ...fix, reasoningEffort: "none; rm" } })).toThrow(/stt\.reasoningEffort/);
 	});
 });
 
@@ -325,14 +329,19 @@ describe("front (behind another proxy)", () => {
 describe("site.env and units", () => {
 	test("site.env carries the host scripts' values, empty correction values without stt", () => {
 		expect(renderSiteEnv(siteWith({ blockedNetworks: ["198.51.100.0/24", "203.0.113.0/24"] }))).toContain(
-			'NAME=testbox\nMODEL_KEY_ENV=MODEL_API_KEY\nSTT_FIX_URL=\nSTT_FIX_MODEL=\nAGENT_CONFIG=1\nBLOCKED_NETWORKS="198.51.100.0/24 203.0.113.0/24"\n',
+			'NAME=testbox\nMODEL_KEY_ENV=MODEL_API_KEY\nSTT_FIX_URL=\nSTT_FIX_MODEL=\nSTT_FIX_FEW_SHOT=\nSTT_FIX_REASONING_EFFORT=\nAGENT_CONFIG=1\nBLOCKED_NETWORKS="198.51.100.0/24 203.0.113.0/24"\n',
 		);
 		const withStt = siteWith({
 			env: { ...RAW_SITE.env, sttFixKey: "STT_FIX" },
-			stt: { fixUrl: "https://llm.example.com/v1/chat/completions", fixModel: "small-model" },
+			stt: {
+				fixUrl: "https://llm.example.com/v1/chat/completions",
+				fixModel: "small-model",
+				fewShot: true,
+				reasoningEffort: "none",
+			},
 		});
 		expect(renderSiteEnv(withStt)).toContain(
-			"STT_FIX_URL=https://llm.example.com/v1/chat/completions\nSTT_FIX_MODEL=small-model\n",
+			"STT_FIX_URL=https://llm.example.com/v1/chat/completions\nSTT_FIX_MODEL=small-model\nSTT_FIX_FEW_SHOT=1\nSTT_FIX_REASONING_EFFORT=none\n",
 		);
 	});
 	test("units are named after the site and run its scripts from /opt/<name>", () => {
