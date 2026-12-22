@@ -40,7 +40,6 @@ SSM_PROFILE=${CHAMBERBOX_SECRETS_SSM_PROFILE:-}
 SSM_REGION=${CHAMBERBOX_SECRETS_SSM_REGION:-}
 SITE=$HERE/site.json
 DEVS=$HERE/developers.json
-APPS=$HERE/apps.json
 
 log() { printf '[chamberbox] %s\n' "$*" >&2; }
 die() { printf '[chamberbox] ERROR: %s\n' "$*" >&2; exit 1; }
@@ -92,7 +91,7 @@ load_env_file() {
 load_env() { if [[ -n $SSM_PATH ]]; then load_env_ssm; else load_env_file; fi; }
 
 site() { jq -r "$1 // empty" "$SITE"; }
-# Developer and app lists (bash 3.2 on macOS: no mapfile).
+# Developer lists (bash 3.2 on macOS: no mapfile).
 dev_names() { jq -r '.[].name' "$DEVS"; }
 devs_with() { jq -r --arg k "$1" '.[] | select(.[$k] == true) | .name' "$DEVS"; }
 # One line per WhatsApp bridge: <dev> (main number) or <dev>:<account> (each extra number).
@@ -100,7 +99,6 @@ whatsapp_bridges() { jq -r '.[] | select(.whatsapp == true) | .name, (.name + ":
 # One line per MCP server: <dev>:<name>:<tokenFile>.
 mcp_entries() { jq -r '.[] | .name as $d | (.mcp // [])[] | "\($d):\(.name):\(.tokenFile)"' "$DEVS"; }
 mount_volumes() { jq -r '[.[] | (.mounts // [])[] | .volume] | unique[]' "$DEVS"; }
-stt_apps() { if [[ -f $APPS ]]; then jq -r '.[] | select(.stt == true) | .name' "$APPS"; fi; }
 # The env-file key for a site.json "env" template and a developer: {DEV} is the name upper-cased, "-" as "_".
 key_for() { local t; t=$(site ".env.$1"); printf '%s' "${t//\{DEV\}/$(printf '%s' "${2:-}" | tr 'a-z-' 'A-Z_')}"; }
 
@@ -109,7 +107,6 @@ secret_lines() {
   local d k pairs=()
   pairs+=("OAUTH2_PROXY_CLIENT_ID=$(key_for oauthClientId)" "OAUTH2_PROXY_CLIENT_SECRET=$(key_for oauthClientSecret)")
   for k in RESTIC_AWS_ACCESS_KEY_ID RESTIC_AWS_SECRET_ACCESS_KEY RESTIC_PASSWORD RESTIC_S3_BUCKET RESTIC_S3_REGION; do pairs+=("$k=$k"); done
-  [[ -z $(site .stt.fixUrl) ]] || pairs+=("STT_FIX_KEY=$(key_for sttFixKey)")
   for d in $(dev_names); do pairs+=("MODEL_KEY_$d=$(key_for modelKey "$d")"); done
   for d in $(devs_with homeProxy); do pairs+=("RELAY_AUTHKEY_$d=$(key_for relayAuthKey "$d")"); done
   for d in $(devs_with fastmail); do pairs+=("FASTMAIL_API_TOKEN_$d=$(key_for fastmailToken "$d")"); done
@@ -130,9 +127,9 @@ host_ip() {
 
 # The arguments of render-secrets.sh the site decides (no secrets), as one shell-quoted string for the host's shell.
 render_args() {
-  printf -- "--relay '%s' --whatsapp '%s' --fastmail '%s' --mcp '%s' --stt-apps '%s' --agent-config '%s' %s" \
+  printf -- "--relay '%s' --whatsapp '%s' --fastmail '%s' --mcp '%s' --agent-config '%s' %s" \
     "$(devs_with homeProxy | tr '\n' ' ')" "$(whatsapp_bridges | tr '\n' ' ')" "$(devs_with fastmail | tr '\n' ' ')" \
-    "$(mcp_entries | tr '\n' ' ')" "$(stt_apps | tr '\n' ' ')" "$(site .agent.configRepo)" "$(dev_names | tr '\n' ' ')"
+    "$(mcp_entries | tr '\n' ' ')" "$(site .agent.configRepo)" "$(dev_names | tr '\n' ' ')"
 }
 
 # What the steps below act on, from site.json; SUDO is the prefix of a privileged command on the host ("sudo" over ssh,
@@ -143,7 +140,7 @@ site_vars() {
 }
 # Excluded from the tree on the host; --delete removes what the host has and the tree does not.
 RSYNC_EXCLUDES=(
-  --exclude '.git/' --exclude '.cache/' --exclude 'test/' --exclude '.github/' --exclude 'stt/eval/'
+  --exclude '.git/' --exclude '.cache/' --exclude 'test/' --exclude '.github/'
   --exclude '.env*' --exclude '*.key' --exclude 'node_modules/' --exclude '.venv/' --exclude '.turbo/'
 )
 
@@ -169,7 +166,6 @@ host_steps() {
     && $SUDO systemctl daemon-reload && $SUDO systemctl enable --now $NAME-backup.timer \
     && $SUDO systemctl enable $NAME-box-fw.service && $SUDO systemctl restart $NAME-box-fw.service \
     && cd $REMOTE && $SUDO docker build --pull -t chamberbox-box:local box \
-    && $SUDO docker build -f stt/Dockerfile -t chamberbox-stt:local . \
     && { [ -z \"$(devs_with whatsapp)\" ] || $SUDO docker build -t chamberbox-whatsapp:local whatsapp; } \
     && { [ -z \"$(devs_with fastmail)\" ] || $SUDO docker build -t chamberbox-fastmail:local fastmail; } \
     && $dc up -d --wait --wait-timeout 300 --remove-orphans \

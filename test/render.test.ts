@@ -35,14 +35,15 @@ const RAW_SITE = {
 		layer: "box",
 	},
 	relay: { target: "192.0.2.10:8888", tag: "tag:box-proxy" },
+	stt: { container: "example-stt-1" },
 };
 const site = validateSite(RAW_SITE);
 const siteWith = (extra: Record<string, unknown>) => validateSite({ ...RAW_SITE, ...extra });
 const S = "/etc/testbox/secrets";
 const HOST = (d: string) => `${d}.box.example.com`;
 
-// Every box's environment carries its own public host, the shared speech-to-text settings and the model key's name;
-// opt-ins add to them.
+// In a site with stt, every box's environment carries its own public host, the speech-to-text settings and the model
+// key's name; opt-ins add to them.
 const boxEnv = (name: string) => ({
 	OPENCHAMBER_LAN_URL: `https://${HOST(name)}`,
 	CHAMBERBOX_STT_URL: "http://stt:8000/v1",
@@ -66,7 +67,7 @@ const membersOf = (y: { services: Tree }, net: string) =>
 
 describe("validateSite", () => {
 	test("accepts the minimal site and fills the defaults", () => {
-		const { relay: _, agent: __, env: ___, ...rest } = RAW_SITE;
+		const { relay: _, agent: __, env: ___, stt: ____, ...rest } = RAW_SITE;
 		const s = validateSite({
 			...rest,
 			env: { oauthClientId: "A", oauthClientSecret: "B", modelKey: "K_{DEV}" },
@@ -77,6 +78,7 @@ describe("validateSite", () => {
 		expect(s.unreachable).toEqual([]);
 		expect(s.homeAliases).toEqual([]);
 		expect(s.front).toBeUndefined();
+		expect(s.stt).toBeUndefined();
 	});
 	test("refuses an unknown key, at the top and inside an object, naming it", () => {
 		expect(() => siteWith({ domian: "x.example.com" })).toThrow(/unknown key domian/);
@@ -106,20 +108,21 @@ describe("validateSite", () => {
 			/agent\.configRepo/,
 		);
 	});
-	test("refuses bad values: name, memory, front, networks, aliases, stt without its key", () => {
+	test("refuses bad values: name, memory, front, networks, aliases", () => {
 		expect(() => siteWith({ name: "Bad Name" })).toThrow(/name/);
 		expect(() => siteWith({ boxMemory: "6 GB" })).toThrow(/boxMemory/);
 		expect(() => siteWith({ front: { network: "edge", proxy: "300.1.1.1" } })).toThrow(/front\.proxy/);
 		expect(() => siteWith({ blockedNetworks: ["198.51.100.0/33"] })).toThrow(/blockedNetworks/);
 		expect(() => siteWith({ unreachable: ["198.51.100.1"] })).toThrow(/unreachable/);
 		expect(() => siteWith({ homeAliases: ["/home/box"] })).toThrow(/homeAliases/);
-		expect(() => siteWith({ stt: { fixUrl: "https://llm.example.com/v1/chat/completions", fixModel: "m1" } })).toThrow(
-			/sttFixKey/,
+	});
+	test("stt.container must be a container name; stt.fixUrl is refused as an unknown key", () => {
+		for (const container of ["", "Stt-1", "-stt", "stt 1", "stt;rm", "s".repeat(64), 1])
+			expect(() => siteWith({ stt: { container } })).toThrow(/stt\.container must be a container name/);
+		expect(() => siteWith({ stt: {} })).toThrow(/stt\.container is required/);
+		expect(() => siteWith({ stt: { ...RAW_SITE.stt, fixUrl: "https://llm.example.com/v1/chat/completions" } })).toThrow(
+			/unknown key stt\.fixUrl/,
 		);
-		const fix = { fixUrl: "https://llm.example.com/v1/chat/completions", fixModel: "m1" };
-		const key = { ...RAW_SITE.env, sttFixKey: "STT_FIX" };
-		expect(() => siteWith({ env: key, stt: { ...fix, fewShot: "yes" } })).toThrow(/stt\.fewShot/);
-		expect(() => siteWith({ env: key, stt: { ...fix, reasoningEffort: "none; rm" } })).toThrow(/stt\.reasoningEffort/);
 	});
 });
 
@@ -141,18 +144,6 @@ describe("validate", () => {
 				site,
 			),
 		).toThrow();
-	});
-	test("a developer named app-<x> is refused: it would share app <x>'s speech-to-text token file and env key", () => {
-		expect(() => validate([{ name: "app-mastra", email: "a@example.com" }], site)).toThrow(/app-/);
-		expect(
-			validate(
-				[
-					{ name: "app", email: "a@example.com" },
-					{ name: "apple", email: "c@example.com" },
-				],
-				site,
-			).map((d) => d.name),
-		).toEqual(["app", "apple"]);
 	});
 	test("homeProxy needs relay and relayAuthKey in site.json", () => {
 		const { relay: _, ...noRelay } = RAW_SITE;
@@ -279,8 +270,8 @@ describe("compose", () => {
 		expect(Object.keys(y.services["oauth2-proxy"].networks)).toEqual(["edge"]);
 		expect(Object.keys(y.services.caddy.networks).sort()).toEqual(["box-alex", "box-ana-m", "edge"]);
 	});
-	test("a box network holds the box, Caddy and the shared speech-to-text, nothing else", () => {
-		for (const d of devs) expect(membersOf(y, `box-${d.name}`)).toEqual([`box-${d.name}`, "caddy", "stt"]);
+	test("a box network holds the box and Caddy, nothing else from this project", () => {
+		for (const d of devs) expect(membersOf(y, `box-${d.name}`)).toEqual([`box-${d.name}`, "caddy"]);
 	});
 	test("box subnets are distinct and inside the host-firewall range 172.31.128.0/17", () => {
 		const subnets = devs.map((d) => y.networks[`box-${d.name}`].ipam.config[0].subnet as string);
@@ -327,21 +318,9 @@ describe("front (behind another proxy)", () => {
 });
 
 describe("site.env and units", () => {
-	test("site.env carries the host scripts' values, empty correction values without stt", () => {
+	test("site.env carries the host scripts' values", () => {
 		expect(renderSiteEnv(siteWith({ blockedNetworks: ["198.51.100.0/24", "203.0.113.0/24"] }))).toContain(
-			'NAME=testbox\nMODEL_KEY_ENV=MODEL_API_KEY\nSTT_FIX_URL=\nSTT_FIX_MODEL=\nSTT_FIX_FEW_SHOT=\nSTT_FIX_REASONING_EFFORT=\nAGENT_CONFIG=1\nBLOCKED_NETWORKS="198.51.100.0/24 203.0.113.0/24"\n',
-		);
-		const withStt = siteWith({
-			env: { ...RAW_SITE.env, sttFixKey: "STT_FIX" },
-			stt: {
-				fixUrl: "https://llm.example.com/v1/chat/completions",
-				fixModel: "small-model",
-				fewShot: true,
-				reasoningEffort: "none",
-			},
-		});
-		expect(renderSiteEnv(withStt)).toContain(
-			"STT_FIX_URL=https://llm.example.com/v1/chat/completions\nSTT_FIX_MODEL=small-model\nSTT_FIX_FEW_SHOT=1\nSTT_FIX_REASONING_EFFORT=none\n",
+			'NAME=testbox\nMODEL_KEY_ENV=MODEL_API_KEY\nSTT=1\nAGENT_CONFIG=1\nBLOCKED_NETWORKS="198.51.100.0/24 203.0.113.0/24"\n',
 		);
 	});
 	test("units are named after the site and run its scripts from /opt/<name>", () => {
@@ -464,27 +443,8 @@ describe("hosted apps (apps.json)", () => {
 				.map(([n]) => n),
 		).toEqual(["caddy"]);
 	});
-	test('an app with stt gets the shared speech-to-text on its network as "stt"; one without does not', () => {
-		const withStt = validateApps(
-			[
-				{
-					name: "mastra",
-					host: "mastra.example.com",
-					port: 4111,
-					slot: 0,
-					access: "google",
-					users: ["alex"],
-					stt: true,
-				},
-			],
-			devs,
-			site,
-		);
-		const sy = Bun.YAML.parse(renderCompose(site, devs, withStt)) as { services: Tree };
-		expect(sy.services.stt.networks["app-mastra"]).toEqual({ aliases: ["stt"] });
-		expect(membersOf(sy, "app-mastra")).toEqual(["caddy", "stt"]);
-		expect(y.services.stt.networks["app-mastra"]).toBeUndefined();
-		expect(() => app({ stt: "yes" })).toThrow(/stt must be/);
+	test("an unknown key is refused, the obsolete stt switch included", () => {
+		for (const stt of [true, false]) expect(() => app({ stt })).toThrow(/apps\[0\]: unknown key stt/);
 	});
 	test("app subnets never meet box subnets, even at the developer limit", () => {
 		const many = validate(
@@ -514,29 +474,26 @@ describe("hosted apps (apps.json)", () => {
 	});
 });
 
-describe("speech-to-text (every box)", () => {
-	const y = compose();
-	const stt = y.services.stt;
-
-	test("one shared service, reachable as stt on every box network, publishing nothing", () => {
-		expect(stt.networks).toEqual({ "box-alex": { aliases: ["stt"] }, "box-ana-m": { aliases: ["stt"] } });
-		expect(stt.ports).toBeUndefined();
-		expect(Object.keys(y.services).filter((n) => n.startsWith("stt"))).toEqual(["stt"]);
-	});
-	test("every box gets its own public host, the speech-to-text URL and OpenChamber's remote-server switch, the token only through its env file", () => {
+describe("speech-to-text (a separate stt site)", () => {
+	test("site with stt: boxes get CHAMBERBOX_STT_URL, no stt service is rendered, site.env says STT=1", () => {
+		const y = compose();
 		for (const d of devs) expect(y.services[`box-${d.name}`].environment).toEqual(boxEnv(d.name));
 		expect(STT_URL).toBe(boxEnv("alex").CHAMBERBOX_STT_URL);
-		expect(stt.env_file).toEqual([`${S}/stt.env`]);
+		expect(y.services.stt).toBeUndefined();
+		expect(renderSiteEnv(site)).toContain("\nSTT=1\n");
 		expect(renderCompose(site, devs)).not.toMatch(/CHAMBERBOX_STT_TOKEN[A-Z_]*=/);
 	});
-	test("runs hardened and bounded: read-only, no capabilities, no volume, CPU and memory capped", () => {
-		expect(stt.read_only).toBe(true);
-		expect(stt.cap_drop).toEqual(["ALL"]);
-		expect(stt.security_opt).toEqual(["no-new-privileges:true"]);
-		expect(stt.volumes).toBeUndefined();
-		expect(stt.cpus).toBe(2);
-		expect(stt.mem_limit).toBe("2g");
-		expect(Object.keys(y.volumes ?? {}).filter((v) => v.includes("stt"))).toEqual([]);
+	test("site without stt: no CHAMBERBOX_STT_URL, no remote-server switch, site.env says STT=0", () => {
+		const without = siteWith({ stt: undefined });
+		const y = compose(devs, without);
+		for (const d of devs)
+			expect(y.services[`box-${d.name}`].environment).toEqual({
+				OPENCHAMBER_LAN_URL: `https://${HOST(d.name)}`,
+				CHAMBERBOX_MODEL_KEY_ENV: "MODEL_API_KEY",
+			});
+		expect(y.services.stt).toBeUndefined();
+		expect(renderSiteEnv(without)).toContain("\nSTT=0\n");
+		expect(renderCompose(without, devs)).not.toContain("CHAMBERBOX_STT");
 	});
 });
 
@@ -638,7 +595,7 @@ describe("mcp (opt-in)", () => {
 	});
 	test("no service is generated for it: the serving container joins from its own project", () => {
 		expect(Object.keys(y.services).filter((n) => n.includes("notes"))).toEqual([]);
-		expect(membersOf(y, "box-alex")).toEqual(["box-alex", "caddy", "fastmail-alex", "stt"]);
+		expect(membersOf(y, "box-alex")).toEqual(["box-alex", "caddy", "fastmail-alex"]);
 	});
 });
 
@@ -670,7 +627,7 @@ describe("home proxy (opt-in)", () => {
 		expect(ts.environment.TS_HOSTNAME).toBe("testbox-alex-proxy");
 		expect(ts.env_file).toEqual([`${S}/ts-proxy-alex.env`]);
 		expect(ts.networks).toEqual({ "box-alex": { aliases: ["home-proxy"] } });
-		expect(membersOf(y, "box-ana-m")).toEqual(["box-ana-m", "caddy", "stt"]);
+		expect(membersOf(y, "box-ana-m")).toEqual(["box-ana-m", "caddy"]);
 	});
 	test("the box still never joins the tailnet", () => {
 		const box = y.services["box-alex"];
@@ -723,7 +680,7 @@ describe("whatsapp (opt-in)", () => {
 		const wa = y.services["whatsapp-alex"];
 		expect(wa.networks).toEqual({ "box-alex": { aliases: ["whatsapp"] } });
 		expect(wa.ports).toBeUndefined();
-		expect(membersOf(y, "box-ana-m")).toEqual(["box-ana-m", "caddy", "stt"]);
+		expect(membersOf(y, "box-ana-m")).toEqual(["box-ana-m", "caddy"]);
 	});
 	test("the WhatsApp session volume is mounted by the bridge alone; the box gets only the media", () => {
 		const mounts = Object.entries(y.services)
@@ -830,7 +787,7 @@ describe("whatsapp: more numbers in one box", () => {
 			CHAMBERBOX_MCP_SERVERS: "whatsapp",
 		});
 		expect(JSON.stringify(ana)).not.toContain("bot");
-		expect(membersOf(y, "box-ana-m")).toEqual(["box-ana-m", "caddy", "stt", "whatsapp-ana-m"]);
+		expect(membersOf(y, "box-ana-m")).toEqual(["box-ana-m", "caddy", "whatsapp-ana-m"]);
 	});
 });
 
@@ -859,7 +816,7 @@ describe("fastmail (opt-in)", () => {
 		expect(fm.networks).toEqual({ "box-alex": { aliases: ["fastmail"] } });
 		expect(fm.ports).toBeUndefined();
 		expect(fm.volumes).toBeUndefined();
-		expect(membersOf(y, "box-ana-m")).toEqual(["box-ana-m", "caddy", "stt"]);
+		expect(membersOf(y, "box-ana-m")).toEqual(["box-ana-m", "caddy"]);
 	});
 	test("the gate runs hardened with the Fastmail token only in its env file", () => {
 		const fm = y.services["fastmail-alex"];

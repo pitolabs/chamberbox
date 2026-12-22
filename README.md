@@ -22,8 +22,8 @@ on one Docker host.
   and PID caps; a host firewall keeps boxes off the host and off private networks you name.
 - 🔑 **A model key per developer**: each box holds only its own key, so one developer is revoked without touching the
   others; any OpenAI-compatible gateway works.
-- 🎙️ **Speech-to-text built in**: one shared Parakeet Ultra container on CPU for dictation and voice notes in 25 languages,
-  with an optional LLM pass that fixes your team's jargon.
+- 🎙️ **Dictation and voice notes (opt-in)**: every box can use a [papagaio-stt](https://github.com/pitolabs/papagaio-stt)
+  site on the same host, each with its own token.
 - 🛡️ **Gated integrations (opt-in)**: the developer's own WhatsApp (linked device, paired from a panel in OpenChamber)
   and Fastmail through allowlist gates that refuse deletes and admin actions; MCP servers and volumes from other
   projects on the host.
@@ -37,9 +37,9 @@ on one Docker host.
 
 - **One host, one compose project**: no Kubernetes, no database; state is Docker volumes.
 - **Small surface**: a TypeScript renderer, a handful of shell scripts and three small Python gates; every
-  third-party image pinned by digest, every model file by sha256.
-- **Private by construction**: audio never leaves the host (only text, and only when you turn the correction pass
-  on); secrets travel over ssh stdin, never argv, and live root 0600 on the host.
+  third-party image pinned by digest.
+- **Private by construction**: a box sends its audio only to the speech-to-text container on the same host; secrets
+  travel over ssh stdin, never argv, and live root 0600 on the host.
 - **Verified, not assumed**: `verify` checks DNS, TLS, the login gate, isolation, every opt-in and secret permissions
   against the live host, and ends with a failure count.
 
@@ -92,7 +92,7 @@ also provides the boxes' OpenCode config (`box/opencode.json`, pointing at your 
 |---|---|
 | 🧭 [Guide](docs/guide.md) | Running a site: the site repository, deploys, developers, every opt-in, operations, upgrades |
 | 📖 [Reference](docs/reference.md) | Every `site.json` and `developers.json` key, the generated files, the security model, the repository layout |
-| 🎙️ [Speech-to-text](stt/README.md) | Why Parakeet, every measurement, the correction pass and its evaluation |
+| 🎙️ [papagaio-stt](https://github.com/pitolabs/papagaio-stt) | The separate speech-to-text project the boxes can use |
 | 🤝 [Contributing](CONTRIBUTING.md) | Setup, hooks, checks, neutral names |
 | 🔐 [Security](SECURITY.md) | Reporting a vulnerability privately |
 

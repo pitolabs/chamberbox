@@ -13,7 +13,7 @@
 # site.json and developers.json are required; the other entries are optional (this tree's neutral defaults stay).
 set -euo pipefail
 
-OVERLAY=(site.json developers.json apps.json box/opencode.json box/retired-models.json stt/vocabulary.txt test/stt)
+OVERLAY=(site.json developers.json apps.json box/opencode.json box/retired-models.json test/stt)
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 die() { printf 'site: %s\n' "$*" >&2; exit 1; }

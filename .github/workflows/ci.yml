@@ -26,7 +26,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.14.0" # the version stt/Dockerfile's uv image pins; a Renovate run keeps both together
+          version: "0.14.0" # uv (renovate.json's regex manager bumps it)
       - name: Tools (shellcheck, caddy)
         run: |
           set -euo pipefail
@@ -46,7 +46,7 @@ jobs:
       - run: uv sync --locked # fails if uv.lock no longer matches pyproject.toml; --frozen would not check
       - run: sh scripts/ruff.sh format --check .
       - run: sh scripts/ruff.sh check .
-      - name: Speech-to-text correction and gate tests (fake model endpoint)
+      - name: Gate tests
         run: uv run --locked pytest
       - name: Both sites validate (Caddyfile through the pinned Caddy image, compose config with stand-in env files)
         run: |
@@ -227,40 +227,3 @@ jobs:
           done
           docker logs fm 2>&1 | tail -5
           docker rm -f fm
-      - name: Build speech-to-text image (Parakeet Ultra int8, models by sha256)
-        run: docker build -f stt/Dockerfile -t chamberbox-stt:local . # root context: the packages come from uv.lock
-      - name: Speech-to-text refuses to start without tokens or with half a correction setup, refuses bad tokens and other routes, transcribes EN + pt-BR
-        run: |
-          set -euo pipefail
-          test "$(docker run --rm --entrypoint id chamberbox-stt:local -u)" = 65534
-          if docker run --rm chamberbox-stt:local 2>err.txt; then echo "started without tokens" >&2; exit 1; fi
-          grep -q 'CHAMBERBOX_STT_TOKEN' err.txt
-          tok=$(openssl rand -hex 32)
-          if docker run --rm -e CHAMBERBOX_STT_TOKEN_CI="$tok" -e CHAMBERBOX_STT_FIX_KEY="$tok" chamberbox-stt:local 2>err.txt; then echo "started with half a correction setup" >&2; exit 1; fi
-          grep -q 'CHAMBERBOX_STT_FIX_KEY needs CHAMBERBOX_STT_FIX_URL and STT_FIX_MODEL' err.txt
-          # Same limits as the compose service; no network needed at run time (models are in the image).
-          docker run -d --name stt --read-only --tmpfs /tmp:size=64m --cap-drop ALL --security-opt no-new-privileges:true \
-            --memory 2g --cpus 2 -e CHAMBERBOX_STT_TOKEN_CI="$tok" chamberbox-stt:local
-          for _ in $(seq 1 15); do docker exec stt python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')" && break; sleep 1; done
-          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' stt)
-          # The runner image's package index goes stale (security updates replace files): refresh it first.
-          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng ffmpeg >/dev/null
-          espeak-ng -v en-us -w en.wav "Please review the pull request tomorrow morning."
-          espeak-ng -v pt-br -w pt.wav "Por favor, revise o código amanhã de manhã."
-          ffmpeg -loglevel error -i pt.wav -c:a libopus pt.ogg
-          code() { curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$@"; }
-          u="http://$ip:8000/v1/audio/transcriptions"
-          test "$(code -F file=@en.wav "$u")" = 401
-          test "$(code -H 'Authorization: Bearer wrong' -F file=@en.wav "$u")" = 401
-          test "$(code -X POST -H "Authorization: Bearer $tok" "http://$ip:8000/v1/models/x")" = 404
-          test "$(code -H "Authorization: Bearer $tok" "http://$ip:8000/docs")" = 404
-          test "$(code -H "Authorization: Bearer $tok" -F file=@/etc/hostname "$u")" = 415
-          for f in en.wav pt.wav pt.ogg; do
-            curl -sf --max-time 120 -H "Authorization: Bearer $tok" -F "file=@$f" -F model=whisper-1 "$u" | tee "$f.json"; echo
-          done
-          jq -e '.text | ascii_downcase | test("review") and test("request")' en.wav.json
-          # espeak-ng's pt-BR voice is too robotic for a word-level check; a site's verify checks pt-BR with a natural voice.
-          jq -e '.text | ascii_downcase | test("por favor")' pt.wav.json
-          jq -e '.text | ascii_downcase | test("por favor")' pt.ogg.json
-          docker logs stt 2>&1 | grep -v telemetry | tail -8
-          docker rm -f stt

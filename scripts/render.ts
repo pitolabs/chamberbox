@@ -43,12 +43,6 @@
 // tools only: Fastmail's "Make changes" scope (needed for drafts) also allows deleting and moving mail, so those are
 // refused here. It sits on box-<dev> under the alias fastmail; the box never holds the Fastmail token.
 //
-// Speech-to-text (every developer): one shared stt container (stt/, Parakeet Ultra int8 on CPU) serves an OpenAI-compatible
-// /v1/audio/transcriptions to every box: OpenChamber's dictation ("server" provider) and chamberbox-transcribe (WhatsApp
-// voice notes). It sits on every box network under the alias stt, like Caddy, and serves that one route, each box with
-// its own token; it holds no volume and no secret but those tokens (and the optional correction key), and downloads
-// nothing at run time.
-//
 // Agent instructions (every developer): one agent-sync service (the box image, box/agent-sync.mjs) keeps the shared
 // repository (agent.sharedRepo, public) and, optionally, a config repository (agent.configRepo, private, a read-only
 // deploy key that only this service holds) at their latest main and writes the instructions into the volume
@@ -93,17 +87,16 @@ export interface Site {
 		oauthClientId: string;
 		oauthClientSecret: string;
 		modelKey: string;
-		sttFixKey?: string;
 		fastmailToken?: string;
 		relayAuthKey?: string;
 	};
 	/** The variable a box's OpenCode config reads its model key from. */
 	model: { keyEnv: string };
 	/**
-	 * The speech-to-text correction pass (an OpenAI-compatible chat completions URL and model), optionally with the
-	 * worked examples (fewShot) and a reasoning_effort for the model; stt/README.md has the measurements behind them.
+	 * A papagaio-stt site on this host: its container joins every box network under the alias stt. Present, each box gets
+	 * the server's URL and its own token.
 	 */
-	stt?: { fixUrl: string; fixModel: string; fewShot?: boolean; reasoningEffort?: string };
+	stt?: { container: string };
 	agent: { sharedRepo: string; configRepo?: string; layer?: string };
 	relay?: { target: string; tag: string };
 	blockedNetworks: string[];
@@ -264,7 +257,7 @@ export function validateSite(raw: unknown): Site {
 
 	if (!isObject(raw.env)) bad("env", "must be an object");
 	const e = raw.env as Record<string, unknown>;
-	const envKeys = ["oauthClientId", "oauthClientSecret", "modelKey", "sttFixKey", "fastmailToken", "relayAuthKey"];
+	const envKeys = ["oauthClientId", "oauthClientSecret", "modelKey", "fastmailToken", "relayAuthKey"];
 	keys(e, "env.", envKeys, ["oauthClientId", "oauthClientSecret", "modelKey"]);
 	// {DEV} stands for a developer: the rest must be an env key name.
 	for (const k of envKeys) {
@@ -272,7 +265,7 @@ export function validateSite(raw: unknown): Site {
 		if (v !== undefined && !(typeof v === "string" && ENV_NAME.test(v.replaceAll("{DEV}", "X"))))
 			bad(`env.${k}`, "must be an env key name (A-Z, 0-9, _, {DEV})");
 	}
-	for (const k of ["oauthClientId", "oauthClientSecret", "sttFixKey"])
+	for (const k of ["oauthClientId", "oauthClientSecret"])
 		if (typeof e[k] === "string" && (e[k] as string).includes("{DEV}")) bad(`env.${k}`, "must not contain {DEV}");
 	if (!(e.modelKey as string).includes("{DEV}")) bad("env.modelKey", "must contain {DEV}: each box has its own key");
 
@@ -285,25 +278,11 @@ export function validateSite(raw: unknown): Site {
 	if (raw.stt !== undefined) {
 		if (!isObject(raw.stt)) bad("stt", "must be an object");
 		const s = raw.stt as Record<string, unknown>;
-		keys(s, "stt.", ["fixUrl", "fixModel", "fewShot", "reasoningEffort"], ["fixUrl", "fixModel"]);
-		if (typeof s.fixUrl !== "string" || !/^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[A-Za-z0-9._~/-]*)?$/.test(s.fixUrl))
-			bad("stt.fixUrl", "must be an https:// URL");
-		if (typeof s.fixModel !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/.test(s.fixModel))
-			bad("stt.fixModel", "must be a model id");
-		if (s.fewShot !== undefined && typeof s.fewShot !== "boolean") bad("stt.fewShot", "must be true or false");
-		if (
-			s.reasoningEffort !== undefined &&
-			(typeof s.reasoningEffort !== "string" || !/^[a-z]{1,20}$/.test(s.reasoningEffort))
-		)
-			bad("stt.reasoningEffort", "must be a reasoning_effort level, e.g. none or low");
-		if (e.sttFixKey === undefined) bad("env.sttFixKey", "is required when stt is set");
-		stt = {
-			fixUrl: s.fixUrl as string,
-			fixModel: s.fixModel as string,
-			...(s.fewShot !== undefined ? { fewShot: s.fewShot as boolean } : {}),
-			...(s.reasoningEffort !== undefined ? { reasoningEffort: s.reasoningEffort as string } : {}),
-		};
-	} else if (e.sttFixKey !== undefined) bad("env.sttFixKey", "is only used with stt");
+		keys(s, "stt.", ["container"], ["container"]);
+		if (typeof s.container !== "string" || !/^[a-z0-9][a-z0-9_.-]{0,62}$/.test(s.container))
+			bad("stt.container", "must be a container name");
+		stt = { container: s.container as string };
+	}
 
 	if (!isObject(raw.agent)) bad("agent", "must be an object");
 	const a = raw.agent as Record<string, unknown>;
@@ -431,10 +410,6 @@ export function validate(devs: unknown, site: Site): Developer[] {
 		if (typeof name !== "string" || !/^[a-z][a-z0-9-]{1,30}$/.test(name)) {
 			throw new Error(`developers[${i}].name must match ^[a-z][a-z0-9-]{1,30}$`);
 		}
-		// Hosted apps' speech-to-text tokens are stt-app-<app>.secrets / CHAMBERBOX_STT_TOKEN_APP_<APP>; a developer named
-		// app-<x> would share them with app <x> (render-secrets.sh refuses it too).
-		if (name.startsWith("app-"))
-			throw new Error(`developers[${i}].name must not start with "app-" (hosted apps' namespace)`);
 		if (typeof email !== "string" || !/^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/.test(email)) {
 			throw new Error(`developers[${i}].email is not one email address`);
 		}
@@ -561,11 +536,6 @@ export interface App {
 	access: "google" | "public";
 	/** Developer names (developers.json) let in when access is "google". */
 	users?: string[];
-	/**
-	 * Shared speech-to-text: stt joins this app's network as "stt" and render-secrets.sh gives the app its own token
-	 * (CHAMBERBOX_STT_TOKEN_APP_<NAME> in stt.env; /etc/<site>/secrets/stt-app-<name>.secrets for the app's own deploy).
-	 */
-	stt?: boolean;
 }
 
 export function validateApps(apps: unknown, devs: readonly Developer[], site: Site): App[] {
@@ -580,7 +550,10 @@ export function validateApps(apps: unknown, devs: readonly Developer[], site: Si
 	const mcpNames = new Set(devs.flatMap((d) => (d.mcp ?? []).map((m) => m.name)));
 	const seen = { name: new Set<string>(), host: new Set<string>(), slot: new Set<number>() };
 	return apps.map((a, i) => {
-		const { name, host, port, slot, access, users, stt } = (a ?? {}) as App;
+		for (const k of Object.keys((a ?? {}) as object))
+			if (!["name", "host", "port", "slot", "access", "users"].includes(k))
+				throw new Error(`apps[${i}]: unknown key ${k}`);
+		const { name, host, port, slot, access, users } = (a ?? {}) as App;
 		if (typeof name !== "string" || !/^[a-z][a-z0-9-]{1,30}$/.test(name))
 			throw new Error(`apps[${i}].name must match ^[a-z][a-z0-9-]{1,30}$`);
 		if (RESERVED_APP_NAMES.test(name)) throw new Error(`apps[${i}].name ${name} is a chamberbox service name`);
@@ -599,7 +572,6 @@ export function validateApps(apps: unknown, devs: readonly Developer[], site: Si
 		} else if (users !== undefined) {
 			throw new Error(`apps[${i}].users only applies to "google" access`);
 		}
-		if (stt !== undefined && typeof stt !== "boolean") throw new Error(`apps[${i}].stt must be true or false`);
 		for (const [k, v] of [
 			["name", name],
 			["host", host],
@@ -616,7 +588,6 @@ export function validateApps(apps: unknown, devs: readonly Developer[], site: Si
 			slot,
 			access,
 			...(access === "google" ? { users: [...(users as string[])] } : {}),
-			...(stt ? { stt } : {}),
 		};
 	});
 }
@@ -655,11 +626,15 @@ export function renderCompose(site: Site, devs: readonly Developer[], apps: read
     environment:
       # This box's public address. OpenChamber without a UI password answers only to localhost, IP addresses, private
       # names and this host (its DNS-rebinding guard); the login is Caddy's, in front of it.
-      OPENCHAMBER_LAN_URL: https://${d.name}.${site.domain}
+      OPENCHAMBER_LAN_URL: https://${d.name}.${site.domain}${
+				site.stt
+					? `
       # Shared speech-to-text (stt), this box's own token in the env file below. OpenChamber refuses non-localhost
       # speech servers unless this is set.
       CHAMBERBOX_STT_URL: ${STT_URL}
-      OPENCHAMBER_ALLOW_REMOTE_OPENAI_COMPAT_URLS: "true"
+      OPENCHAMBER_ALLOW_REMOTE_OPENAI_COMPAT_URLS: "true"`
+					: ""
+			}
       # The variable OpenCode's config reads the model key from (the entrypoint warns when it is missing).
       CHAMBERBOX_MODEL_KEY_ENV: ${site.model.keyEnv}${
 				d.homeProxy
@@ -681,7 +656,7 @@ export function renderCompose(site: Site, devs: readonly Developer[], apps: read
 					: ""
 			}
     env_file:
-      # ${site.model.keyEnv} (this developer's own model key), CHAMBERBOX_STT_TOKEN (its speech-to-text token)${gateTokens.length ? `, plus gate tokens: ${gateTokens.join(", ")}` : ""}.
+      # ${site.model.keyEnv} (this developer's own model key)${site.stt ? ", CHAMBERBOX_STT_TOKEN (its speech-to-text token)" : ""}${gateTokens.length ? `, plus gate tokens: ${gateTokens.join(", ")}` : ""}.
       - ${S}/box-${d.name}.env
     volumes:
       - box-${d.name}-home:/home/box${site.homeAliases
@@ -933,36 +908,6 @@ services:
     networks:
       edge: { ipv4_address: 172.31.128.11 }
 
-  stt:
-    # Speech-to-text for every box (stt/server.py, built on the host): Parakeet Ultra int8 (TDT 0.6B), EN + pt-BR and 23
-    # more languages, detected per request${site.stt ? ", then an LLM pass that fixes misheard terms (text only)" : ""}. One
-    # worker process, 2 threads, loaded on first use and stopped after 10 idle minutes. Serves
-    # /v1/audio/transcriptions only, with each box's (and each stt-enabled hosted app's) own token.
-    image: chamberbox-stt:local
-    restart: unless-stopped
-    env_file:
-      # CHAMBERBOX_STT_TOKEN_<DEV> per developer and CHAMBERBOX_STT_TOKEN_APP_<NAME> per stt app${site.stt ? ", the correction pass's URL, key and model" : ""}; render-secrets.sh.
-      - ${S}/stt.env
-    expose: ["8000"]
-    healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
-    read_only: true
-    tmpfs:
-      - /tmp:size=64m
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    cpus: 2
-    mem_limit: 2g
-    pids_limit: 128
-    networks:${devs.map((d) => `\n      box-${d.name}: { aliases: [stt] }`).join("")}${apps
-			.filter((a) => a.stt)
-			.map((a) => `\n      app-${a.name}: { aliases: [stt] }`)
-			.join("")}
-
   agent-sync:
     # Agent instructions for every box (box/agent-sync.mjs): every 15 minutes, the shared repository${config ? " and the config repository (its read-only deploy key)" : ""} at
     # their latest main, then the instructions written into agent-files, which every box mounts read-only. No box
@@ -1189,10 +1134,7 @@ export function renderSiteEnv(site: Site): string {
 	return `# GENERATED by scripts/render.ts from site.json. Do not edit. Values are validated: none needs quoting.
 NAME=${site.name}
 MODEL_KEY_ENV=${site.model.keyEnv}
-STT_FIX_URL=${site.stt?.fixUrl ?? ""}
-STT_FIX_MODEL=${site.stt?.fixModel ?? ""}
-STT_FIX_FEW_SHOT=${site.stt?.fewShot ? 1 : ""}
-STT_FIX_REASONING_EFFORT=${site.stt?.reasoningEffort ?? ""}
+STT=${site.stt ? 1 : 0}
 AGENT_CONFIG=${site.agent.configRepo ? 1 : 0}
 BLOCKED_NETWORKS="${site.blockedNetworks.join(" ")}"
 `;

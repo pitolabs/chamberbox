@@ -27,7 +27,7 @@ for f in "$EX/docker-compose.yml" "$FR/docker-compose.yml" .github/workflows/ci.
   if bun -e 'Bun.YAML.parse(await Bun.file(process.argv[1]).text())' "$f" 2>/dev/null; then pass "${f#"$ROOT/"} parses"; else fail "$f invalid YAML"; fi
 done
 
-unpinned=$(cat "$EX/docker-compose.yml" "$FR/docker-compose.yml" | grep -E '^\s*image:' | grep -v '@sha256:' | grep -vE 'chamberbox-(box|whatsapp|fastmail|stt):local')
+unpinned=$(cat "$EX/docker-compose.yml" "$FR/docker-compose.yml" | grep -E '^\s*image:' | grep -v '@sha256:' | grep -vE 'chamberbox-(box|whatsapp|fastmail):local')
 if [[ -z $unpinned ]]; then pass "third-party images pinned by digest"; else fail "unpinned: $unpinned"; fi
 if grep -qE '^FROM [^ ]+@sha256:[0-9a-f]{64}' box/Dockerfile; then pass "box base image pinned by digest"; else fail "box base image not pinned"; fi
 if [[ $(grep -cE '^\s+ports:' "$EX/docker-compose.yml") == 1 ]]; then pass "example site: exactly one service publishes ports (caddy)"; else fail "example site: more than one service publishes ports"; fi
@@ -41,9 +41,6 @@ if grep -q '^USER 1000:1000' whatsapp/Dockerfile; then pass "whatsapp bridge run
 if grep -q -- '--host 127.0.0.1 --port 3000' whatsapp/entrypoint.sh && grep -q -- '--ui-enabled=false' whatsapp/entrypoint.sh; then pass "GOWA listens on loopback only, dashboard off (box reaches the gate only)"; else fail "GOWA bind/UI flags in whatsapp/entrypoint.sh"; fi
 if grep -qE '^FROM [^ ]+@sha256:[0-9a-f]{64}' fastmail/Dockerfile && grep -q '^USER 65534:65534' fastmail/Dockerfile; then pass "fastmail gate: base pinned by digest, runs as nobody"; else fail "fastmail/Dockerfile pin/user"; fi
 if grep -qE 'send_email|delete_email|update_email|delete_' <(sed -n '/^READ = /,/^ALLOWED = /p' fastmail/gate.py | grep -v '^#'); then fail "fastmail gate allowlist includes a send/delete/move tool"; else pass "fastmail gate allowlist: read, draft and archive only"; fi
-if grep -qE '^FROM [^ ]+@sha256:[0-9a-f]{64}' stt/Dockerfile && grep -q '^USER 65534:65534' stt/Dockerfile && grep -q -- '--require-hashes' stt/Dockerfile; then pass "stt image: base pinned by digest, packages by hash, runs as nobody"; else fail "stt/Dockerfile pins/user"; fi
-if [[ $(grep -cE '^\s+\("?[a-z_./-]+"?, "?[A-Za-z0-9_./-]+"?, "[0-9a-f]{64}"\),$|^    \((PARAKEET|SILERO), "[^"]+", "[0-9a-f]{64}"\),$' stt/fetch-models.py) -ge 5 ]] && grep -qE 'PARAKEET=\("[^"]+","[0-9a-f]{40}"' <<<"$(tr -d '\n ' < stt/fetch-models.py)" && grep -qE 'SILERO=\("[^"]+","[0-9a-f]{40}"' <<<"$(tr -d '\n ' < stt/fetch-models.py)"; then pass "stt models pinned by revision + sha256"; else fail "stt/fetch-models.py pins"; fi
-if grep -q 'disable_telemetry_events()' stt/server.py && grep -q '^ENV ORT_DISABLE_TELEMETRY=1' stt/Dockerfile; then pass "stt: ONNX Runtime telemetry off"; else fail "stt: ONNX Runtime telemetry not disabled"; fi
 if grep -rqE 'tskey-|AKIA[A-Z0-9]{16}|fmu1-[A-Za-z0-9_-]{20}' fastmail/ site.json developers.json "$EX/docker-compose.yml"; then fail "secret-looking value in committed config"; else pass "no Tailscale/AWS/Fastmail keys committed"; fi
 if grep -q '^USER box' box/Dockerfile; then pass "box runs as non-root user"; else fail "box Dockerfile has no non-root USER"; fi
 if grep -q "@openchamber/web@$OPENCHAMBER_VERSION " box/Dockerfile && grep -q "@opencode/cli@$OPENCODE_VERSION;" box/Dockerfile; then

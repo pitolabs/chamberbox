@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Runs ON THE HOST as root, from /opt/<name> (it sources site.env next to it):
 #   render-secrets.sh [--relay '<dev> ...'] [--whatsapp '<dev>[:<account>] ...'] [--fastmail '<dev> ...']
-#                     [--mcp '<dev>:<name>:<tokenFile> ...'] [--stt-apps '<app> ...'] [--agent-config <repo>]
+#                     [--mcp '<dev>:<name>:<tokenFile> ...'] [--agent-config <repo>]
 #                     [--release <check|local>] <dev>...
 #   render-secrets.sh --promote [<repo>]
 # deploy.sh pipes KEY=VALUE lines on stdin; values never touch argv. Keys: OAUTH2_PROXY_CLIENT_ID,
-# OAUTH2_PROXY_CLIENT_SECRET, the five RESTIC_*, MODEL_KEY_<dev> per developer, STT_FIX_KEY (exactly when site.env has
-# STT_FIX_URL), RELAY_AUTHKEY_<dev> per --relay developer, FASTMAIL_API_TOKEN_<dev> per --fastmail developer.
+# OAUTH2_PROXY_CLIENT_SECRET, the five RESTIC_*, MODEL_KEY_<dev> per developer,
+# RELAY_AUTHKEY_<dev> per --relay developer, FASTMAIL_API_TOKEN_<dev> per --fastmail developer.
 # Fails closed: unexpected keys, or missing/empty/multi-line values, abort before anything is written. The oauth2-proxy
-# cookie secret, each WhatsApp bridge's credential + gate token, each developer's speech-to-text token and each
-# stt-enabled hosted app's speech-to-text token are generated here once and kept.
+# cookie secret, each WhatsApp bridge's credential + gate token and (when STT=1) each box's speech-to-text token
+# are generated here once and kept. The separate speech site reads the boxes' token files on this host.
 #
 # Retained render input. Every run writes exactly the keys it needed (nothing else it was given) to
 # render-input.pending. `--promote`, which deploy.sh runs as the last step of a successful deploy, turns it into
@@ -48,7 +48,6 @@ RELAY_DEVS=()
 WHATSAPP_DEVS=()
 FASTMAIL_DEVS=()
 MCP=()
-STT_APPS=()
 AGENT_REPO=
 RELEASE=
 PROMOTE=0
@@ -59,7 +58,6 @@ while [[ ${1:-} == --* ]]; do
     --whatsapp) read -r -a WHATSAPP_DEVS <<<"$2" ;;
     --fastmail) read -r -a FASTMAIL_DEVS <<<"$2" ;;
     --mcp) read -r -a MCP <<<"$2" ;;
-    --stt-apps) read -r -a STT_APPS <<<"$2" ;;
     --agent-config) AGENT_REPO=$2 ;;
     --release) RELEASE=$2 ;;
     --promote) PROMOTE=1; AGENT_REPO=$2 ;;
@@ -93,11 +91,8 @@ REQUIRED=(
   OAUTH2_PROXY_CLIENT_ID OAUTH2_PROXY_CLIENT_SECRET
   RESTIC_AWS_ACCESS_KEY_ID RESTIC_AWS_SECRET_ACCESS_KEY RESTIC_PASSWORD RESTIC_S3_BUCKET RESTIC_S3_REGION
 )
-[[ -z $STT_FIX_URL ]] || REQUIRED+=(STT_FIX_KEY)
 for d in "$@"; do
   [[ $d =~ ^[a-z][a-z0-9-]{1,30}$ ]] || refuse "bad developer name '$d'"
-  # stt-app-<app>.secrets and CHAMBERBOX_STT_TOKEN_APP_<APP> belong to hosted apps; developer app-<x> would collide.
-  [[ $d != app-* ]] || refuse "developer name '$d' must not start with app- (hosted apps' namespace)"
   REQUIRED+=("MODEL_KEY_$d")
 done
 for d in "${RELAY_DEVS[@]}"; do
@@ -265,37 +260,15 @@ for m in "${MCP[@]}"; do
   key=${n^^}
   BOX_TOKENS[$d]+="${key//-/_}_MCP_TOKEN=$token"$'\n'
 done
-# Speech-to-text: one token per developer, generated here once and kept in stt-<dev>.secrets. The shared stt service
-# gets all of them (it names the developer in its log); each box gets only its own. With a correction pass the stt
-# service also gets its own key for it, never a developer's.
-declare -A STT_TOKEN=()
-printf '# CHAMBERBOX_STT_TOKEN_<DEV> (one per box) and the correction pass settings, by render-secrets.sh\n' > "$tmp/stt.env"
-if [[ -n $STT_FIX_URL ]]; then
-  [[ ${V[STT_FIX_KEY]} =~ ^[A-Za-z0-9_-]{32,}$ ]] || refuse "STT_FIX_KEY must be >=32 chars of [A-Za-z0-9_-]"
-  [[ -z ${seen[${V[STT_FIX_KEY]}]:-} ]] || refuse "STT_FIX_KEY is ${seen[${V[STT_FIX_KEY]}]}'s model key; stt needs its own"
-  printf 'CHAMBERBOX_STT_FIX_URL=%s\nCHAMBERBOX_STT_FIX_KEY=%s\nSTT_FIX_MODEL=%s\n' "$STT_FIX_URL" "${V[STT_FIX_KEY]}" "$STT_FIX_MODEL" >> "$tmp/stt.env"
-  printf 'STT_FIX_FEW_SHOT=%s\nSTT_FIX_REASONING_EFFORT=%s\n' "${STT_FIX_FEW_SHOT:-}" "${STT_FIX_REASONING_EFFORT:-}" >> "$tmp/stt.env"
-fi
 for d in "$@"; do
-  keep=$SECRETS_DIR/stt-$d.secrets
-  if [[ -s $keep ]]; then token=$(sed -n 's/^TOKEN=//p' "$keep"); else token=$(openssl rand -hex 32); fi
-  [[ $token =~ ^[0-9a-f]{64}$ ]] || refuse "$keep is malformed; delete it to regenerate"
-  printf 'TOKEN=%s\n' "$token" > "$tmp/stt-$d.secrets"
-  printf 'CHAMBERBOX_STT_TOKEN_%s=%s\n' "$(tr 'a-z-' 'A-Z_' <<<"$d")" "$token" >> "$tmp/stt.env"
-  STT_TOKEN[$d]=$token
-done
-# Hosted apps with "stt": true (apps.json) get their own token the same way, kept in stt-app-<name>.secrets. The app
-# repo's own deploy, running as root on this host, reads it from there; it never leaves the host.
-for a in "${STT_APPS[@]}"; do
-  [[ $a =~ ^[a-z][a-z0-9-]{1,30}$ ]] || refuse "bad stt app name '$a'"
-  keep=$SECRETS_DIR/stt-app-$a.secrets
-  if [[ -s $keep ]]; then token=$(sed -n 's/^TOKEN=//p' "$keep"); else token=$(openssl rand -hex 32); fi
-  [[ $token =~ ^[0-9a-f]{64}$ ]] || refuse "$keep is malformed; delete it to regenerate"
-  printf 'TOKEN=%s\n' "$token" > "$tmp/stt-app-$a.secrets"
-  printf 'CHAMBERBOX_STT_TOKEN_APP_%s=%s\n' "$(tr 'a-z-' 'A-Z_' <<<"$a")" "$token" >> "$tmp/stt.env"
-done
-for d in "$@"; do
-  printf '%s=%s\nCHAMBERBOX_STT_TOKEN=%s\n' "$MODEL_KEY_ENV" "${V[MODEL_KEY_$d]}" "${STT_TOKEN[$d]}" > "$tmp/box-$d.env"
+  printf '%s=%s\n' "$MODEL_KEY_ENV" "${V[MODEL_KEY_$d]}" > "$tmp/box-$d.env"
+  if [[ $STT == 1 ]]; then
+    keep=$SECRETS_DIR/stt-$d.secrets
+    if [[ -s $keep ]]; then token=$(sed -n 's/^TOKEN=//p' "$keep"); else token=$(openssl rand -hex 32); fi
+    [[ $token =~ ^[0-9a-f]{64}$ ]] || refuse "$keep is malformed; delete it to regenerate"
+    printf 'TOKEN=%s\n' "$token" > "$tmp/stt-$d.secrets"
+    printf 'CHAMBERBOX_STT_TOKEN=%s\n' "$token" >> "$tmp/box-$d.env"
+  fi
   [[ -z ${BOX_TOKENS[$d]:-} ]] || printf '%s' "${BOX_TOKENS[$d]}" >> "$tmp/box-$d.env"
 done
 
@@ -317,7 +290,7 @@ fi
 chown "$OWNER_UID:$OWNER_GID" "$tmp"/*
 chmod 0600 "$tmp"/*
 # Remove env files of developers no longer listed, then move the new set in.
-find "$SECRETS_DIR" -maxdepth 1 \( -name 'box-*.env' -o -name 'ts-*.env' -o -name 'whatsapp-*.env' -o -name 'whatsapp-*.secrets' -o -name 'fastmail-*.env' -o -name 'fastmail-*.secrets' -o -name 'stt-*.secrets' \) -delete
+find "$SECRETS_DIR" -maxdepth 1 \( -name 'box-*.env' -o -name 'ts-*.env' -o -name 'whatsapp-*.env' -o -name 'whatsapp-*.secrets' -o -name 'fastmail-*.env' -o -name 'fastmail-*.secrets' -o -name 'stt-*.secrets' -o -name 'stt.env' \) -delete
 for f in "$tmp"/*; do mv -f "$f" "$SECRETS_DIR/$(basename "$f")"; done
 chmod 0700 "$SECRETS_DIR"
 

@@ -9,16 +9,16 @@ browser ──HTTPS──► caddy ──forward_auth──► oauth2-proxy (Goo
                  └──► box-<dev>:3000   OpenChamber ──spawns──► opencode serve (127.0.0.1)
                        own network, own home + workspace volumes,      │
                        uid 1000, no capabilities, host blocked         └──► your model gateway (own key)
-                         └──► stt:8000 (shared speech-to-text, on every box network, own token per box)
+                         └──► stt:8000 (opt-in: a separate papagaio-stt container, own token per box)
 nightly 02:20 UTC: restic ─► S3: every home + workspace volume, certificates, secrets
 ```
 
 ## A site repository
 
 A site is data: `site.json`, `developers.json`, optionally `apps.json`, and the files `scripts/site.sh` lists in
-`OVERLAY` (`box/opencode.json` and `box/retired-models.json` for your models, `stt/vocabulary.txt` for your jargon,
-`test/stt/en.ogg` and `test/stt/pt-br.ogg` as voice samples for verify). Keep it in its own private repository and pin
-one chamberbox commit there:
+`OVERLAY` (`box/opencode.json` and `box/retired-models.json` for your models, `test/stt/en.ogg` and
+`test/stt/pt-br.ogg` as voice samples for verify). Keep it in its own private repository and pin one chamberbox commit
+there:
 
 ```bash
 # versions.env
@@ -80,9 +80,12 @@ from `developers.json` closes the box at once, a block in Entra only at the next
 - **Add:** an entry, the model key in the env file under the name `env.modelKey` gives (`MODEL_KEY_{DEV}` with the name
   upper-cased, `-` as `_`), `https://<name>.<domain>/oauth2/callback` on the OAuth client (neither Google nor Entra
   ID takes wildcards; with Entra ID, also assign the developer to the app),
-  deploy. The wildcard DNS covers the host; Caddy (or the front) gets the certificate on the first request.
-- **Remove:** delete the entry and deploy (the container and env files go); `docker volume rm <name>_box-<dev>-home
-  <name>_box-<dev>-workspace` on the host once the backup is no longer needed; revoke the model key.
+  deploy. The wildcard DNS covers the host; Caddy (or the front) gets the certificate on the first request. With `stt`,
+  then add the box to the speech-to-text site's clients and deploy that site.
+- **Remove:** with `stt`, first drop the box from the speech-to-text site's clients and deploy that site (its deploy
+  refuses a client whose token file is gone). Then delete the entry and deploy (the container, env and token files go);
+  `docker volume rm <name>_box-<dev>-home <name>_box-<dev>-workspace` on the host once the backup is no longer needed;
+  revoke the model key.
 - **First use:** sign in, connect GitHub on OpenChamber's card (Settings → Integrations → GitHub: a device code), make
   it the Git identity (Settings → Git, Auth method Account), clone repositories into `/workspace`.
 
@@ -132,25 +135,39 @@ policy should let it reach `relay.target` only) on the box's network as `home-pr
 `:8888` to `relay.target` and nothing else. The box gets `HOME_PROXY=http://home-proxy:8888` and never joins the
 tailnet.
 
-## Speech-to-text (every box)
+## Speech-to-text (opt-in)
 
-One shared `stt` container serves `POST /v1/audio/transcriptions` to every box with its own token: OpenChamber's
-dictation (seeded once by `box/seed-voice.py`) and `chamberbox-transcribe <file>` for voice notes. Parakeet Ultra
-(TDT 0.6B) int8 on CPU, 25 languages detected per request, loaded on first use and stopped after 10 idle minutes (2 CPUs,
-2 GB cap). With `site.json` `stt` (an OpenAI-compatible chat completions URL and model, key under `env.sttFixKey`)
-each transcript goes through a correction pass with `stt/vocabulary.txt`; only text leaves the host, and the raw
-transcript is used whenever the pass fails, is slow, is cut short or changes the meaning. Measurements and design:
-[stt/README.md](../stt/README.md).
+chamberbox runs no speech-to-text of its own. Boxes dictate through a
+[papagaio-stt](https://github.com/pitolabs/papagaio-stt) site on the same host: its own repository and compose project,
+which also holds the vocabulary, the correction settings and the version. Name its container in `site.json`:
+
+```json
+"stt": { "container": "example-stt-stt-1" }
+```
+
+Each box then gets `CHAMBERBOX_STT_URL` and its own `CHAMBERBOX_STT_TOKEN`, used by OpenChamber's dictation (seeded
+once by `box/seed-voice.py`) and by `chamberbox-transcribe <file>` for voice notes, and verify accepts that container on
+every box network. Without `stt` the boxes get neither.
+
+The speech-to-text site joins each box's network under the alias `stt` and lists every box as a client:
+
+| Client key | Value for a box |
+|---|---|
+| `network` | `<name>_box-<dev>` |
+| `tokenFile` | `/etc/<name>/secrets/stt-<dev>.secrets` (`TOKEN=<value>`, made by this site's deploy and kept) |
+
+`<name>` is this site's `name`. Deploy the box site first: it creates the networks and tokens the speech-to-text site
+needs. Then deploy that site and run both sites' verify.
 
 ## Hosted apps (without `front`)
 
 Another repository can run its own compose project on the host behind this Caddy: an entry in `apps.json` (`name`,
-`host`, `port`, `slot` 0-15 fixing the subnet `172.31.(240+slot).0/24`, `access` `google` with `users` or `public`,
-optional `stt`). The site makes the network `<name>-app-<app>`; the app's compose joins it as external under the
-alias `<app>` and publishes nothing. With `google` (the site's login, whichever provider), Caddy strips any
-client-sent `X-Auth-Request-Email` and sets it from the login. With `stt`, the shared speech-to-text joins the app's
-network and the app's token is kept in
-`/etc/<name>/secrets/stt-app-<app>.secrets` for the app's own deploy.
+`host`, `port`, `slot` 0-15 fixing the subnet `172.31.(240+slot).0/24`, `access` `google` with `users` or `public`).
+The site makes the network `<name>-app-<app>`; the app's compose joins it as external under the alias `<app>` and
+publishes nothing. With `google` (the site's login, whichever provider), Caddy strips any
+client-sent `X-Auth-Request-Email` and sets it from the login. An app that uses speech-to-text makes its own token,
+keeps it in a root-only file on the host (`TOKEN=<value>`, at least 32 characters of `A-Za-z0-9_-`) and is listed in the
+speech-to-text site with that `tokenFile` and `network` `<name>-app-<app>`: deploy the app first.
 
 ## Behind a front
 
@@ -194,8 +211,26 @@ A new developer then needs no change in the front. Hosted apps are refused in th
 ## Upgrades
 
 Versions live in `versions.env`, `box/Dockerfile` (OpenChamber, OpenCode, base digest, CLI tarballs),
-`scripts/render.ts` (Caddy, oauth2-proxy, Tailscale, socat digests), `whatsapp/Dockerfile` (GOWA tag + digest) and
-`stt/` (base digest, the `stt` dependency group with hashes in `uv.lock`, model revisions + sha256 in
-`fetch-models.py`); `test/static.sh` fails when they disagree. They are bumped here on request; a site picks them up
+`scripts/render.ts` (Caddy, oauth2-proxy, Tailscale, socat digests) and `whatsapp/Dockerfile` (GOWA tag + digest);
+`test/static.sh` fails when they disagree. They are bumped here on request; a site picks them up
 by moving its pin and deploying. State is on volumes, so containers are recreated freely; self-update is off in the image.
 OpenChamber bundles its OpenCode: `OPENCODE_VERSION` is the version in its `build/opencode-server/assets/manifest.json`.
+The speech-to-text is upgraded in its own site.
+
+### Breaking: the speech-to-text left this repository
+
+A site that used the built-in speech-to-text must migrate when it moves its pin past this change. Do it by hand with a
+full `app` deploy, in a maintenance window: from step 4 until step 5 ends, nothing transcribes.
+
+1. Create a [papagaio-stt](https://github.com/pitolabs/papagaio-stt) site. Move your vocabulary override and the
+   correction URL, model, options and key to it, and list the boxes and hosted apps as its clients (see
+   [Speech-to-text](#speech-to-text-opt-in)). Do not deploy it yet.
+2. Prepare the box site. In `site.json`, `stt` becomes `{ "container": "<that site's container>" }` and the correction
+   key's name leaves `env`; remove `stt` from every `apps.json` entry; delete the vocabulary override. Keep `test/stt/`.
+   `render` refuses the old keys.
+3. Change each hosted app that used speech-to-text to make and keep its own token. The box site's deploy deletes the
+   per-app token files it used to write.
+4. Deploy those apps, then the box site. Box tokens are kept; the old container and its env file are removed.
+5. Deploy the speech-to-text site, then run its verify, the box site's and each app's.
+
+The image the old build left on the host can then be removed (`sudo docker images '*-stt'` lists it).

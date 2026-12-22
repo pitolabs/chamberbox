@@ -31,7 +31,7 @@ let tree = "";
 let secrets = "";
 
 /** A fresh host: the tree with render-secrets.sh and its site.env, and the (not yet existing) secrets directory. */
-function setup(agent: boolean) {
+function setup(agent: boolean, speech = false) {
 	root = mkdtempSync(join(tmpdir(), "render-secrets-"));
 	tree = join(root, "opt");
 	secrets = join(root, "etc/testbox/secrets");
@@ -42,6 +42,7 @@ function setup(agent: boolean) {
 		domain: "box.example.com",
 		adminUser: "admin",
 		boxMemory: "6g",
+		...(speech ? { stt: { container: "example-stt-1" } } : {}),
 		env: { oauthClientId: "OAUTH_ID", oauthClientSecret: "OAUTH_SECRET", modelKey: "MODEL_KEY_{DEV}" },
 		model: { keyEnv: "MODEL_API_KEY" },
 		agent: {
@@ -140,6 +141,33 @@ suite("retained render input", () => {
 	});
 });
 
+suite("speech-to-text client", () => {
+	test("site without stt: no CHAMBERBOX_STT_URL, and render-secrets writes neither stt.env nor stt-<dev>.secrets", () => {
+		setup(false);
+		mkdirSync(secrets, { recursive: true });
+		for (const name of ["stt.env", "stt-alex.secrets"]) writeFileSync(join(secrets, name), "obsolete");
+		deploy(false, ["alex"]);
+		expect(readdirSync(secrets).filter((file) => file.startsWith("stt"))).toEqual([]);
+		expect(read("box-alex.env")).not.toContain("CHAMBERBOX_STT_");
+	});
+
+	test("each box keeps only its own speech token across deploys", () => {
+		setup(false, true);
+		const devs = ["alex", "app-sam"];
+		deploy(false, devs);
+		const tokens = devs.map((dev) => read(`stt-${dev}.secrets`));
+		expect(tokens[0]).not.toBe(tokens[1]);
+		deploy(false, devs);
+		expect(devs.map((dev) => read(`stt-${dev}.secrets`))).toEqual(tokens);
+		for (const dev of devs) {
+			const token = read(`stt-${dev}.secrets`);
+			expect(token).toMatch(/^TOKEN=[0-9a-f]{64}\n$/);
+			expect(read(`box-${dev}.env`)).toContain(`CHAMBERBOX_STT_${token}`);
+		}
+		expect(existsSync(join(secrets, "stt.env"))).toBe(false);
+	});
+});
+
 suite("release", () => {
 	test("check changes nothing on the host and needs no input", () => {
 		setup(true);
@@ -152,11 +180,10 @@ suite("release", () => {
 	});
 
 	test("local renders what the manual deploy rendered, keeps the generated tokens and retains again", () => {
-		setup(true);
+		setup(true, true);
 		deploy(true, ["alex"]);
 		const files = [
 			"box-alex.env",
-			"stt.env",
 			"stt-alex.secrets",
 			"cookie-secret",
 			"oauth2-proxy.env",

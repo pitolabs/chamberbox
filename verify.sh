@@ -74,9 +74,10 @@ PROXY_DEVS=$(jq -r '.[] | select(.homeProxy == true) | .name' "$DEVELOPERS")
 # One line per WhatsApp bridge: <dev> (main number) or <dev>:<account> (each extra number, bridge whatsapp-<dev>-<account>).
 WHATSAPP_BRIDGES=$(jq -r '.[] | select(.whatsapp == true) | .name, (.name + ":" + (.whatsappAccounts // [])[])' "$DEVELOPERS")
 FASTMAIL_DEVS=$(jq -r '.[] | select(.fastmail == true) | .name' "$DEVELOPERS")
-# Hosted apps from other repos: "<name> <host> <access> <stt>" per line; apps.json may be absent.
+STT_CONTAINER=$(jq -r '.stt.container // empty' "$SITE")
+# Hosted apps from other repos: "<name> <host> <access>" per line; apps.json may be absent.
 APPS=""
-[[ ! -f $HERE/apps.json ]] || APPS=$(jq -r '.[] | "\(.name) \(.host) \(.access) \(.stt // false)"' "$HERE/apps.json")
+[[ ! -f $HERE/apps.json ]] || APPS=$(jq -r '.[] | "\(.name) \(.host) \(.access)"' "$HERE/apps.json")
 
 echo "== target *.$DOMAIN ($NAME on $IP)"
 
@@ -210,7 +211,8 @@ for d in $DEVS; do
   if [[ $nets == "${NAME}_box-$d " ]]; then pass "box-$d: only on its own network"; else fail "box-$d networks: $nets"; fi
   # Box network members: the box, Caddy, the shared speech-to-text, this developer's own opt-in sidecars, and the
   # containers of other compose projects the developer's mcp entries name.
-  want_members="$NAME-box-$d-1 $NAME-caddy-1 $NAME-stt-1"
+  want_members="$NAME-box-$d-1 $NAME-caddy-1"
+  [[ -z $STT_CONTAINER ]] || want_members+=" $STT_CONTAINER"
   has_word "$PROXY_DEVS" "$d" && want_members+=" $NAME-ts-proxy-$d-1"
   for w in $WHATSAPP_BRIDGES; do [[ ${w%%:*} == "$d" ]] && want_members+=" $NAME-whatsapp-$(tr : - <<<"$w")-1"; done
   has_word "$FASTMAIL_DEVS" "$d" && want_members+=" $NAME-fastmail-$d-1"
@@ -401,11 +403,10 @@ PROBE
   done
 done
 
-echo "== speech-to-text (shared stt, Parakeet Ultra int8)"
-st=$(dc "ps --format '{{.Service}} {{.State}} {{.Health}}' stt" </dev/null)
-if grep -q "^stt running healthy" <<<"$st"; then pass "stt healthy"; else fail "stt: $st"; fi
-ro=$(vm "sudo docker inspect $NAME-stt-1 --format '{{.HostConfig.ReadonlyRootfs}} {{.Config.User}} {{.HostConfig.CapDrop}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}'")
-if [[ $ro == "true 65534:65534 [ALL] 2000000000 2147483648" ]]; then pass "stt: read-only root, nobody, no capabilities, 2 CPUs, 2 GiB"; else fail "stt hardening: $ro"; fi
+if [[ -z $STT_CONTAINER ]]; then
+  echo "INFO  no speech-to-text in this site"
+else
+echo "== speech-to-text (stt site: $STT_CONTAINER)"
 SAMPLES=""
 for s in pt-br en; do [[ ! -f $HERE/test/stt/$s.ogg ]] || SAMPLES+=" $s"; done
 [[ -n $SAMPLES ]] || echo "SKIP  no voice samples in this site (test/stt/)"
@@ -443,32 +444,20 @@ PROBE
   done
 done
 
+fi
+
 echo "== hosted apps (apps.json: other repos' compose projects behind this site's Caddy)"
 [[ -n $APPS ]] || echo "INFO  no hosted apps"
-while read -r name host access stt <&3; do
+while read -r name host access <&3; do
   [[ -n $name ]] || continue
   dns=$(dig +short "$host" A 2>/dev/null | tail -1)
   if [[ $dns == "$IP" ]]; then pass "A $host -> $IP"; else fail "A $host -> '$dns' (want $IP; the app repo owns this record)"; fi
-  # From this site only Caddy may sit on it, plus stt when the app has "stt": true; every other member is the app's own
-  # (compose project not "$NAME").
+  # Only Caddy from this compose project may sit on an app network.
   members=$(vm "sudo docker network inspect $NAME-app-$name --format '{{range .Containers}}{{.Name}} {{end}}'" 2>&1)
-  allowed="^$NAME-caddy-1\$"; [[ $stt == true ]] && allowed="^$NAME-(caddy|stt)-1\$"
+  allowed="^$NAME-caddy-1\$"
   ours=$(tr ' ' '\n' <<<"$members" | grep "^$NAME-" | grep -vE "$allowed" || true)
   theirs=$(tr ' ' '\n' <<<"$members" | grep . | grep -v "^$NAME-" || true)
   if [[ $members == *"$NAME-caddy-1"* && -z $ours ]]; then pass "$NAME-app-$name: members of this site are only the expected ones ($members)"; else fail "$NAME-app-$name members: $members"; fi
-  if [[ $stt == true ]]; then
-    if [[ $members == *"$NAME-stt-1"* ]]; then pass "$NAME-app-$name: shared speech-to-text joined"; else fail "$NAME-app-$name: stt missing ($members)"; fi
-    # The app's own token, from inside stt (Python, token on stdin): a known token with an empty upload gets 400
-    # ("the 'file' field is required"), an unknown one 401.
-    code=$(vm "sudo sed -n 's/^TOKEN=//p' $SECRETS/stt-app-$name.secrets | sudo docker exec -i $NAME-stt-1 python3 -c '
-import sys, urllib.request, urllib.error
-t = sys.stdin.read().strip()
-r = urllib.request.Request(\"http://127.0.0.1:8000/v1/audio/transcriptions\", b\"--x--\\r\\n\", {\"Authorization\": \"Bearer \" + t, \"Content-Type\": \"multipart/form-data; boundary=x\"})
-try: print(urllib.request.urlopen(r, timeout=10).status)
-except urllib.error.HTTPError as e: print(e.code)
-'" </dev/null)
-    if [[ $code == 400 ]]; then pass "$name's stt token is accepted by stt (400 on an empty upload)"; else fail "$name stt token: HTTP $code"; fi
-  fi
   if [[ -n $theirs ]]; then
     if cert_ok "$host"; then pass "certificate valid for $host"; else fail "certificate not valid for $host"; fi
     if [[ $access == google ]]; then

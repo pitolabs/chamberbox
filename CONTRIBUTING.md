@@ -23,7 +23,7 @@ sh scripts/ruff.sh format --check . && sh scripts/ruff.sh check . && uv run --lo
 mise run check                                             # gitleaks, workflows, shellcheck, osv-scanner
 ```
 
-CI also builds the box, speech-to-text, WhatsApp and Fastmail images on arm64 and smoke-tests them.
+CI also builds the box, WhatsApp and Fastmail images on arm64 and smoke-tests them.
 
 ## The hooks
 

@@ -30,7 +30,7 @@
 			<text x="513" y="204" text-anchor="middle" font-size="12" fill="#9aa6c8">OpenChamber + OpenCode</text>
 			<rect x="638" y="150" width="130" height="80" rx="12" fill="#2b3557" stroke="#4a5785"/>
 			<text x="703" y="180" text-anchor="middle">🎙️ Speech</text>
-			<text x="703" y="204" text-anchor="middle" font-size="12" fill="#9aa6c8">shared, on CPU</text>
+			<text x="703" y="204" text-anchor="middle" font-size="12" fill="#9aa6c8">optional client</text>
 			<rect x="798" y="150" width="120" height="80" rx="12" fill="#2b3557" stroke="#4a5785"/>
 			<text x="858" y="180" text-anchor="middle">🛡️ Gates</text>
 			<text x="858" y="204" text-anchor="middle" font-size="12" fill="#9aa6c8">WhatsApp, mail</text>

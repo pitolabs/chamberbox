@@ -21,7 +21,9 @@ HOME = os.environ.get("HOME", "/home/box")
 OC_DIR = os.path.join(HOME, ".config", "openchamber")
 SETTINGS = os.path.join(OC_DIR, "settings.json")
 KEYS = os.path.join(OC_DIR, "voice-keys.json")
-MARKER = os.path.join(OC_DIR, ".chamberbox-stt-seeded")
+# Keep the existing marker in persistent homes: reseeding would overwrite a developer's choice.
+FILE_PREFIX = ".chamberbox-"
+MARKER = os.path.join(OC_DIR, FILE_PREFIX + "stt-seeded")
 MODEL = "parakeet-tdt-0.6b-v3"
 
 
@@ -37,7 +39,7 @@ def read_json(path):
 
 
 def write_json(path, doc, mode):
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".chamberbox-", suffix=".tmp")
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=FILE_PREFIX, suffix=".tmp")
     with os.fdopen(fd, "w") as f:
         json.dump(doc, f, indent=2)
         f.write("\n")

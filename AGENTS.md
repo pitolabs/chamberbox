@@ -51,8 +51,7 @@ It is copied into a box only on its first start; later changes never reach an ex
 leaves a site's template, the site adds `"<provider>/<old id>": "<provider>/<new id>"` to its
 `box/retired-models.json` in the same commit: `box/entrypoint.sh` then removes the old entry from every box's config,
 adds the replacement from the template, and moves `model` / `small_model` off it. The replacement must be in the
-template; `test/static.sh` fails otherwise. The speech-to-text correction model (`stt.fixModel`) is separate and
-chosen by the eval in `stt/README.md`, not by "newest".
+template; `test/static.sh` fails otherwise.
 
 Proof: `test/static.sh` ("retired models"), then a site's verify ("no retired model").
 
