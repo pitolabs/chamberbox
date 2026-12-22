@@ -192,11 +192,7 @@ def worker_main():
     # The generic TDT type: Ultra is not one of onnx-asr's named models; config.json in PARAKEET_DIR describes it.
     asr = onnx_asr.load_model("nemo-conformer-tdt", PARAKEET_DIR, quantization="int8", sess_options=so)
     vad = onnx_asr.load_vad("silero", SILERO_DIR, sess_options=so)
-    # batch_size bounds peak memory: onnx-asr decodes 8 segments of up to 20 s at once by default (~2 GB). Ultra's
-    # float32 decoder peaks higher than v3's: 5.5 min of audio took 1.73 GB at 2, 1.58 GB at 1 (and was no slower).
-    segmented = asr.with_vad(
-        vad, batch_size=1, max_speech_duration_s=20, min_silence_duration_ms=300, speech_pad_ms=100
-    )
+    segmented = asr.with_vad(vad, max_speech_duration_s=20, min_silence_duration_ms=500, speech_pad_ms=100)
     log(f"worker: model loaded in {time.monotonic() - t0:.1f}s ({THREADS} threads)")
 
     def decode(data):
@@ -232,9 +228,11 @@ def worker_main():
             elif seconds <= DIRECT_MAX_SECONDS:
                 text = asr.recognize(audio, sample_rate=SAMPLE_RATE)
             else:
-                text = " ".join(
-                    s.text.strip() for s in segmented.recognize(audio, sample_rate=SAMPLE_RATE) if s.text.strip()
-                )
+                # batch_size bounds peak memory (onnx-asr decodes 4 segments of up to 20 s at once by default).
+                # Ultra's float32 decoder peaks higher than v3's: 5.5 min of audio took 1.73 GB at 2, 1.58 GB at 1
+                # (and was no slower).
+                segments = segmented.recognize(audio, sample_rate=SAMPLE_RATE, batch_size=1)
+                text = " ".join(s.text.strip() for s in segments if s.text.strip())
             reply = {"text": text.strip(), "seconds": round(seconds, 2)}
         except OverflowError:
             reply = {"status": 413, "error": f"audio longer than {MAX_AUDIO_SECONDS:.0f} seconds"}

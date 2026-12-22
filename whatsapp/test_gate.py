@@ -29,7 +29,7 @@ def serve(monkeypatch, body=None, raises=None):
     seen = {}
 
     def urlopen(request, timeout):
-        seen.update(url=request.full_url, device=request.get_header("X-device-id"), timeout=timeout)
+        seen.update(url=request.full_url, timeout=timeout)
         if raises:
             raise raises
         return Reply(body)
@@ -47,7 +47,7 @@ def status(logged_in, connected):
 def test_logged_in(monkeypatch):
     seen = serve(monkeypatch, status(True, True))
     assert gate.heartbeat_line() == "chamberbox-whatsapp status: logged_in=true connected=true"
-    assert seen == {"url": gate.STATUS_URL, "device": "dev", "timeout": 5}
+    assert seen == {"url": "http://127.0.0.1:3000/devices/dev/status", "timeout": 5}
 
 
 def test_logged_out(monkeypatch):

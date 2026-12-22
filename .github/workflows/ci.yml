@@ -24,14 +24,14 @@ jobs:
           persist-credentials: false
       # No bun-version: setup-bun reads "packageManager": "bun@x.y.z" from package.json.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.9" # the version stt/Dockerfile's uv image pins; a Renovate run keeps both together
+          version: "0.14.0" # the version stt/Dockerfile's uv image pins; a Renovate run keeps both together
       - name: Tools (shellcheck, caddy)
         run: |
           set -euo pipefail
           mkdir -p .cache/bin
-          curl -fsSL https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz | tar -xJ -C .cache/bin --strip-components=1
+          curl -fsSL https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz | tar -xJ -C .cache/bin --strip-components=1
           # The Caddy release comes from versions.env (a Renovate run updates it together with render.ts).
           . ./versions.env
           curl -fsSL "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_amd64.tar.gz" | tar -xz -C .cache/bin caddy
@@ -57,7 +57,7 @@ jobs:
           test/site-check.sh "$RUNNER_TEMP/front"
 
   base:
-    # base-repo-standard: gitleaks over every commit, jactionlint + zizmor, shellcheck, osv-scanner (mise.toml pins).
+    # base-repo-standard: gitleaks over every commit, Arbitre + zizmor, shellcheck, osv-scanner (mise.toml pins).
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -65,7 +65,7 @@ jobs:
         with:
           fetch-depth: 0 # gitleaks scans every commit
           persist-credentials: false
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           cache: false # tools are verified against mise.lock on every download; a restored cache is not
       - run: mise run check:secrets
@@ -88,7 +88,7 @@ jobs:
           # A pull request's own commits, not the test merge GitHub makes for it: that one is authored with the
           # opener's GitHub e-mail setting and never reaches main.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           cache: false # tools are verified against mise.lock on every download; a restored cache is not
       - run: sh scripts/privacy-scan.sh --history

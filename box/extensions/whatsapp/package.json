@@ -6,7 +6,7 @@
 	"openchamber": {
 		"apiVersion": 1,
 		"engines": {
-			"openchamber": ">=2.9.0"
+			"openchamber": ">=2.11.0"
 		},
 		"id": "chamberbox-whatsapp",
 		"name": "WhatsApp",

@@ -5,9 +5,9 @@
 # The packages come from uv.lock (the stt dependency group): uv (pinned, the version CI uses) exports them with hashes
 # and pip installs that with --require-hashes. uv itself is only mounted for that step, so the image is the same as
 # one built from a committed requirements.txt (which would drift from uv.lock and from dependency updates).
-FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
-FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
+FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
 COPY stt/fetch-models.py /tmp/fetch/
 RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=bind,source=pyproject.toml,target=/tmp/build/pyproject.toml \

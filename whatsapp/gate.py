@@ -18,8 +18,8 @@ internet, the box itself; host-firewall.sh blocks the VM), so a workspace file i
 (/workspace/whatsapp/media for the main number, /workspace/whatsapp/<account>/media for each extra one).
 GOWA's Basic Auth credential lives only in the bridge and here, never in the box.
 
-The gate also prints a status heartbeat on stdout (see heartbeat_line): the device state from GOWA's /app/status,
-~60 s after start and every 600 s. Monitoring and alert rules parse that exact line.
+The gate also prints a status heartbeat on stdout (see heartbeat_line): the device state from GOWA's
+/devices/<id>/status, ~60 s after start and every 600 s. Monitoring and alert rules parse that exact line.
 """
 
 import base64
@@ -31,14 +31,15 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 LISTEN = ("0.0.0.0", 8080)
 UPSTREAM = "http://127.0.0.1:3000/mcp"
-STATUS_URL = "http://127.0.0.1:3000/app/status"
 HEARTBEAT_S = float(os.environ.get("CHAMBERBOX_WHATSAPP_HEARTBEAT_S", "600"))
 HEARTBEAT_FIRST_S = float(os.environ.get("CHAMBERBOX_WHATSAPP_HEARTBEAT_FIRST_S", "60"))
 DEVICE = os.environ["CHAMBERBOX_WHATSAPP_DEVICE"]
+STATUS_URL = f"http://127.0.0.1:3000/devices/{urllib.parse.quote(DEVICE, safe='')}/status"
 MEDIA = os.environ["CHAMBERBOX_WHATSAPP_MEDIA"].rstrip("/")
 TOKEN = os.environ["CHAMBERBOX_WHATSAPP_TOKEN"].encode()
 UPSTREAM_AUTH = "Basic " + base64.b64encode(os.environ["APP_BASIC_AUTH"].encode()).decode()
@@ -131,7 +132,7 @@ def heartbeat_line():
     """The heartbeat, a monitoring contract: no ids, `unknown` plus error=<reason> when GOWA cannot be asked."""
     prefix = "chamberbox-whatsapp status:"
     try:
-        request = urllib.request.Request(STATUS_URL, headers={"Authorization": UPSTREAM_AUTH, "X-Device-Id": DEVICE})
+        request = urllib.request.Request(STATUS_URL, headers={"Authorization": UPSTREAM_AUTH})
         with urllib.request.urlopen(request, timeout=5) as r:
             results = json.load(r)["results"]
         logged_in, connected = results["is_logged_in"], results["is_connected"]

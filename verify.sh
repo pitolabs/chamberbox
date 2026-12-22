@@ -63,7 +63,7 @@ cert_ok() {
   done
 }
 # $1 is a whitespace-separated list; true when it holds the word $2.
-has_word() { tr ' ' '\n' <<<"$1" | grep -qxF -- "$2"; }
+has_word() { grep -qxF -- "$2" <<<"$(tr ' ' '\n' <<<"$1")"; }
 # jq over one developer: devq <dev> <filter>.
 devq() { jq -r --arg d "$1" ".[] | select(.name == \$d) | $2" "$DEVELOPERS"; }
 

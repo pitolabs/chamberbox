@@ -28,7 +28,7 @@ import base64, json, os, urllib.error, urllib.request
 auth = "Basic " + base64.b64encode(os.environ["APP_BASIC_AUTH"].encode()).decode()
 dev = os.environ["CHAMBERBOX_WHATSAPP_DEVICE"]
 with urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:3000/devices", headers={"Authorization": auth})) as r:
-    ids = [d.get("id") for d in json.load(r).get("results") or []]
+    ids = [d["id"] for d in json.load(r)["results"]["data"]]
 if dev not in ids:
     req = urllib.request.Request("http://127.0.0.1:3000/devices", json.dumps({"device_id": dev}).encode(),
                                  {"Authorization": auth, "Content-Type": "application/json"}, method="POST")

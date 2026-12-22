@@ -15,14 +15,14 @@ PARAKEET = (
     "b21e41758e4fdcfeb90a7a9020db8728aa3a9b6d",
     "/opt/models/parakeet-ultra",
 )
-SILERO = ("istupakov/silero-vad-onnx", "b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6", "/opt/models/silero-vad")
+SILERO = ("istupakov/silero-vad-onnx", "4eb445749f1adca3812a6a971e870c7d344d733d", "/opt/models/silero-vad")
 FILES = [
     (PARAKEET, "config.json", "5b907bfdca11dab15c908aabc6189849bd3cec3d2f5a6fb4d9fa7af66546a652"),
     (PARAKEET, "vocab.txt", "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"),
     (PARAKEET, "encoder-model.int8.onnx", "093e6544a9c8ac0bc77a2052bfdec37757deff5ae7c854be45810b85284444d4"),
     (PARAKEET, "decoder_joint-model.int8.onnx", "5da4fbc9bc283e0a98fe23b2b5129bd723785b215408ee7151de13dfcb7eb4bc"),
     (SILERO, "config.json", "1094039d370c82889582ba739a3d1caac5754c8b3a17a66a534200c9f72086e2"),
-    (SILERO, "silero_vad.onnx", "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3"),
+    (SILERO, "silero_vad.onnx", "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"),
 ]
 
 for (repo, rev, dest), name, want in FILES:

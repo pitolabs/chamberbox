@@ -1,28 +1,28 @@
-# OpenChamber + OpenCode developer box: OpenChamber 2.9.0 + OpenCode 2.4.4 (arm64 Debian bookworm).
+# OpenChamber + OpenCode developer box: OpenChamber 2.11.0 + OpenCode 2.6.4 (arm64 Debian bookworm).
 # Built on the Docker host by deploy.sh; one container per developer, each with its own volumes and network.
 # Versions: keep in step with versions.env (test/static.sh checks).
-FROM node:26-bookworm@sha256:b7087bc4d973034b30854b378ba107f9fab622b47514cb7e2592e41b8bab8d49
+FROM node:26-bookworm@sha256:46b1474ea201f33d5e7e48161021d9951de265d886ec0e638ebfb430ac3e84be
 
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
-      locales=2.36-9+deb12u14 nano=7.2-1+deb12u1 less=590-2.1~deb12u2 \
+      locales=2.36-9+deb12u15 nano=7.2-1+deb12u1 less=590-2.1~deb12u2 \
       ca-certificates=20250419~deb12u2 sqlite3=3.40.1-2+deb12u2 \
       iproute2=6.1.0-3 dnsutils=1:9.18.49-1~deb12u3 qrencode=4.1.1-1; \
     rm -rf /var/lib/apt/lists/*; \
     sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen; \
     locale-gen en_US.UTF-8; \
-    npm install --global --omit=dev @openchamber/web@2.9.0 @opencode/cli@2.4.4; \
-    curl -fsSL "https://github.com/cli/cli/releases/download/v2.102.1/gh_2.102.1_linux_arm64.tar.gz" -o /tmp/gh.tar.gz; \
+    npm install --global --omit=dev @openchamber/web@2.11.0 @opencode/cli@2.6.4; \
+    curl -fsSL "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_arm64.tar.gz" -o /tmp/gh.tar.gz; \
     tar -xzf /tmp/gh.tar.gz -C /tmp; \
-    install -m 0755 /tmp/gh_2.102.1_linux_arm64/bin/gh /usr/local/bin/gh; \
-    rm -rf /tmp/gh.tar.gz /tmp/gh_2.102.1_linux_arm64; \
+    install -m 0755 /tmp/gh_2.108.0_linux_arm64/bin/gh /usr/local/bin/gh; \
+    rm -rf /tmp/gh.tar.gz /tmp/gh_2.108.0_linux_arm64; \
     curl -fsSL "https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-arm64" -o /usr/local/bin/jq; \
     chmod 0755 /usr/local/bin/jq; \
-    curl -fsSL "https://github.com/BurntSushi/ripgrep/releases/download/15.2.0/ripgrep-15.2.0-aarch64-unknown-linux-gnu.tar.gz" -o /tmp/rg.tar.gz; \
+    curl -fsSL "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-aarch64-unknown-linux-gnu.tar.gz" -o /tmp/rg.tar.gz; \
     tar -xzf /tmp/rg.tar.gz -C /tmp; \
-    install -m 0755 /tmp/ripgrep-15.2.0-aarch64-unknown-linux-gnu/rg /usr/local/bin/rg; \
-    rm -rf /tmp/rg.tar.gz /tmp/ripgrep-15.2.0-aarch64-unknown-linux-gnu; \
+    install -m 0755 /tmp/ripgrep-16.0.0-aarch64-unknown-linux-gnu/rg /usr/local/bin/rg; \
+    rm -rf /tmp/rg.tar.gz /tmp/ripgrep-16.0.0-aarch64-unknown-linux-gnu; \
     userdel -r node 2>/dev/null || true; \
     groupadd -g 1000 box; \
     useradd -M -u 1000 -g 1000 -d /home/box -s /bin/bash box; \

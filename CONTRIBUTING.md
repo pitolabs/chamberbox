@@ -11,7 +11,7 @@ sh scripts/setup.sh   # mise install, bun install, uv sync, git hooks on (core.h
 
 Bun 1.4 (`packageManager` in `package.json`) with Biome pinned in `devDependencies`, run only through
 `scripts/biome.sh`; uv with Ruff pinned in `pyproject.toml`, run only through `scripts/ruff.sh`. The hooks and the
-base checks need [mise](https://mise.jdx.dev) (`brew install mise`): it installs the gitleaks, jactionlint, zizmor,
+base checks need [mise](https://mise.jdx.dev) (`brew install mise`): it installs the gitleaks, Arbitre, zizmor,
 shellcheck and osv-scanner pinned in `mise.toml`, each checked against `mise.lock`.
 
 ## Checks

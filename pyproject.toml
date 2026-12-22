@@ -2,7 +2,7 @@
 name = "chamberbox"
 version = "0.1.0"
 # The oldest Python any image runs: the box's Debian bookworm python3 is 3.11 (box/*.py); stt and fastmail use 3.14,
-# whatsapp's apk python3 is 3.12. .python-version pins the one development and CI use (the stt image's).
+# whatsapp's apk python3 is 3.14. .python-version pins the one development and CI use (the stt image's).
 requires-python = ">=3.11"
 dependencies = []
 
@@ -10,8 +10,8 @@ dependencies = []
 # with third-party dependencies; its Dockerfile installs only that group (uv export --only-group). fastmail/ and
 # whatsapp/ use the standard library only.
 [dependency-groups]
-dev = ["pytest==9.2.0", "ruff==0.17.6"]
-stt = ["av==19.0.2", "onnx-asr[cpu]==0.12.0"]
+dev = ["pytest==9.2.0", "ruff==0.17.8"]
+stt = ["av==19.1.0", "onnx-asr[cpu]==0.13.0"]
 
 [tool.uv]
 # Not a package to build; uv sync installs the dependencies only (the dev group; `uv sync --group stt` adds a service's).

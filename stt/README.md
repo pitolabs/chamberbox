@@ -33,6 +33,7 @@ stt: server.py ── Parakeet Ultra int8 (ONNX, CPU) ────────�
 | 2026-10-14 | Correction kept only when the reply finished (`finish_reason: stop`); token budget grows with the text |
 | 2026-12-21 | Parakeet v3 → Parakeet Ultra (v3's pinned revision had left Hugging Face); VAD `batch_size` 2 → 1 |
 | 2026-12-21 | `site.json` `stt.fewShot` / `stt.reasoningEffort`; correction deadline grows with the text (4 s + 0.04 s/word, ≤ 30 s) |
+| 2026-12-22 | onnx-asr 0.12.0 → 0.13.0 (`batch_size` moved to `recognize`; VAD pause 500 ms, as 0.12 applied it); Silero VAD 6.2 → 6.3 |
 
 ## Decisions
 
@@ -88,7 +89,7 @@ vocabulary prompt.
 |---|---|
 | Worker process, started on first request, stopped after 10 idle min | ~1.2 GB loaded, ~60 MB idle |
 | `enable_cpu_mem_arena = False` | the arena kept a long note's peak (+600 MB) for the worker's lifetime |
-| VAD for audio > 25 s, segments ≤ 20 s, `batch_size=2` | onnx-asr's default batch of 8 segments reached the 2 GB limit; with 2, 5.5 min of audio peaks ~1.5 GB in ~12 s |
+| VAD for audio > 25 s, segments ≤ 20 s, `batch_size=1` | a batch of 8 segments reached the 2 GB limit; with Ultra, 5.5 min of audio peaked at 1.73 GB at 2 and 1.58 GB at 1, which was no slower |
 | One request at a time, 503 past 4 waiting | bounded CPU and memory on a shared VM |
 | `cpus: 2`, `mem_limit: 2g`, read-only, nobody, no capabilities | the boxes keep the other two cores |
 | ONNX Runtime telemetry off (`ORT_DISABLE_TELEMETRY=1` and in code) | its Linux build ships Microsoft's 1DS client |
