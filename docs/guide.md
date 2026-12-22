@@ -26,7 +26,7 @@ CHAMBERBOX_REF=<40-hex commit of chamberbox main>
 ```
 
 The site's deploy wrapper fetches exactly that commit into a throwaway folder (git checks every object against the
-hash), and runs `scripts/site.sh <site dir> <render|check|app|verify>` from it. A site can have Renovate's `git-refs`
+hash), and runs `scripts/site.sh <site dir> <render|check|app|verify|release-check|release-local>` from it. A site can have Renovate's `git-refs`
 datasource move the pin to the newest `main` with a regex manager on `versions.env` (`currentDigest` capture,
 `currentValueTemplate: "main"`), so an upgrade is one change whose CI runs `check`.
 
@@ -43,7 +43,16 @@ pinned Caddy image) and the compose file; `app` runs `./deploy.sh app`; `verify`
 `gh`, only with `agent.configRepo`); installs the backup and firewall units; builds the images on the host;
 `docker compose up -d --wait`; and recreates Caddy or oauth2-proxy when their bind-mounted files changed.
 
-The secrets come from exactly one source per run; setting both is an error:
+For a host-side release, first deploy once with `app`. It keeps only the render inputs the site used in
+`/etc/<name>/secrets/render-input.env` (root, 0600). In a temporary checkout on the Linux host, as root, run
+`scripts/site.sh <site dir> release-check`, then `release-local` to build and start the site. The first command
+checks the inputs without touching the live site. Exit 3 requires `app` again, for example to supply a new key
+or register a different agent config repository. The site wrapper must validate the revision and serialize deployments.
+
+Back up the WhatsApp session volumes before moving to GOWA 10: startup migrates the chat database. List results now
+include pagination, and `get_messages` defaults to 25 messages.
+
+For `app` the secrets come from exactly one source per run; setting both is an error:
 
 - `CHAMBERBOX_ENV_FILE` (default `./.env`): an env file of `KEY=value` lines (optional `export`, optional quotes,
   `#` comments), read by a strict parser.

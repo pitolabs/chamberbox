@@ -98,7 +98,7 @@ extension's service, 0600, not on a volume). Variables:
 |---|---|
 |`site.json`, `developers.json`, `apps.json`|the example site|
 |`scripts/render.ts`|validation and rendering; image pins|
-|`scripts/site.sh`|runs a site: overlay, render, `check`/`app`/`verify`|
+|`scripts/site.sh`|runs a site: overlay, render, `check`/`app`/`verify` or `release-check`/`release-local` on the host|
 |`deploy.sh`, `render-secrets.sh`|laptop-side deploy; host-side secret rendering (fails closed)|
 |`host-firewall.sh`, `backup.sh`|box-to-host block; nightly restic backup|
 |`verify.sh`, `test/box-probe.sh`|acceptance against the live host|

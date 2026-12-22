@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# Runs a site: scripts/site.sh <site dir> <render|check|app|verify>
+# Runs a site: scripts/site.sh <site dir> <render|check|app|release-check|release-local|verify>
 # Copies the files in OVERLAY from the site directory over this tree (a throwaway copy: a site's deploy wrapper extracts
 # a pinned commit for each run), renders, then:
 #   render   nothing more (CHAMBERBOX_OUT=<dir> writes the generated files there instead of into this tree)
 #   check    test/site-check.sh: the rendered Caddyfile and compose file validate
-#   app      ./deploy.sh app
+#   app      ./deploy.sh app (from the operator's laptop, over ssh)
+#   release-check   ./deploy.sh release-check: ON the host, as root, changes nothing there. Exit status 3: the site
+#            cannot be released from what the host retained (a new secret key, an agent.configRepo no `app` deploy
+#            registered): run `app`
+#   release-local   ./deploy.sh release-local: ON the host, as root, the steps of `app` without ssh, GitHub or AWS
 #   verify   ./verify.sh
 # site.json and developers.json are required; the other entries are optional (this tree's neutral defaults stay).
 set -euo pipefail
@@ -13,7 +17,7 @@ OVERLAY=(site.json developers.json apps.json box/opencode.json box/retired-model
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 die() { printf 'site: %s\n' "$*" >&2; exit 1; }
-[[ $# -eq 2 ]] || die "usage: scripts/site.sh <site dir> <render|check|app|verify>"
+[[ $# -eq 2 ]] || die "usage: scripts/site.sh <site dir> <render|check|app|release-check|release-local|verify>"
 [[ -d $1 ]] || die "$1 is not a directory"
 SITE=$(cd "$1" && pwd)
 CMD=$2
@@ -40,6 +44,8 @@ case $CMD in
   render) ;;
   check) test/site-check.sh "${CHAMBERBOX_OUT:-$ROOT}" ;;
   app) ./deploy.sh app ;;
+  release-check) ./deploy.sh release-check ;;
+  release-local) ./deploy.sh release-local ;;
   verify) ./verify.sh ;;
-  *) die "unknown command $CMD (render|check|app|verify)" ;;
+  *) die "unknown command $CMD (render|check|app|release-check|release-local|verify)" ;;
 esac

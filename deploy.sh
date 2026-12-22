@@ -1,10 +1,20 @@
 #!/usr/bin/env bash
-# chamberbox deploy, run from the operator's laptop against one Docker host over ssh:
-#   ./deploy.sh app   render, push the tree, render secrets, build the images, compose up --wait
-# A site normally runs it through `scripts/site.sh <site dir> app`, which copies the site's files over this tree.
-# The host already runs Docker; making or resizing it is the site's own business.
+# chamberbox deploy against one Docker host:
+#   ./deploy.sh app            from the operator's laptop, over ssh: render, push the tree, render secrets, build the
+#                              images, compose up --wait
+#   ./deploy.sh release-check  ON the host, as root: the preflight of release-local, which changes nothing on the host.
+#                              Exit status 3: the site needs a manual `app` deploy first (see below)
+#   ./deploy.sh release-local  ON the host, as root: the steps of `app` without ssh, GitHub or the secret source
+# A site normally runs them through `scripts/site.sh <site dir> <app|release-check|release-local>`, which copies the
+# site's files over this tree. The host already runs Docker; making or resizing it is the site's own business.
 #
-# Inputs:
+# A successful `app` leaves the render input it used (only the keys render-secrets.sh needs, root 0600) in
+# /etc/<name>/secrets/render-input.env. A release renders its secrets from that file, which render-secrets.sh checks before
+# using it. It exits 3 instead of releasing when the retained input cannot serve the site as it is now: a key the site
+# newly needs (a developer, an integration), no retained input, or an agent.configRepo that no `app` deploy registered
+# (its deploy key is registered on GitHub with `gh`, which a release has no credentials for). Run `app` then.
+#
+# Inputs (app):
 #   site.json, developers.json, apps.json   the site (scripts/render.ts validates them)
 #   The secrets come from exactly one source per run; setting both is an error. Key names come from site.json "env"; the
 #   restic keys are RESTIC_AWS_ACCESS_KEY_ID, RESTIC_AWS_SECRET_ACCESS_KEY, RESTIC_PASSWORD, RESTIC_S3_BUCKET,
@@ -36,14 +46,16 @@ log() { printf '[chamberbox] %s\n' "$*" >&2; }
 die() { printf '[chamberbox] ERROR: %s\n' "$*" >&2; exit 1; }
 tools() { local t; for t in "$@"; do command -v "$t" >/dev/null || die "missing tool: $t"; done; }
 
-# One source per run. SECRETS_FROM names it in messages.
-if [[ -n $SSM_PATH ]]; then
-  [[ -z ${CHAMBERBOX_ENV_FILE:-} ]] || die "CHAMBERBOX_ENV_FILE and CHAMBERBOX_SECRETS_SSM_PATH are both set: use one source"
-  [[ $SSM_PATH == */ ]] || SSM_PATH+=/
-  SECRETS_FROM="SSM $SSM_PATH"
-else
-  ENV_FILE=${CHAMBERBOX_ENV_FILE:-./.env}
-  SECRETS_FROM=$ENV_FILE
+# One source per run (app only). SECRETS_FROM names it in messages.
+if [[ ${1:-} == app ]]; then
+  if [[ -n $SSM_PATH ]]; then
+    [[ -z ${CHAMBERBOX_ENV_FILE:-} ]] || die "CHAMBERBOX_ENV_FILE and CHAMBERBOX_SECRETS_SSM_PATH are both set: use one source"
+    [[ $SSM_PATH == */ ]] || SSM_PATH+=/
+    SECRETS_FROM="SSM $SSM_PATH"
+  else
+    ENV_FILE=${CHAMBERBOX_ENV_FILE:-./.env}
+    SECRETS_FROM=$ENV_FILE
+  fi
 fi
 
 envv() { local n="ENV_$1"; printf '%s' "${!n:-}"; }
@@ -116,69 +128,134 @@ host_ip() {
   printf '%s' "$ip"
 }
 
-deploy_app() {
-  local name admin ip remote secrets dc front config repo v pub
-  name=$(site .name); admin=$(site .adminUser); front=$(site .front.network); config=$(site .agent.configRepo)
-  remote=/opt/$name; secrets=/etc/$name/secrets
-  dc="sudo docker compose --env-file $secrets/compose.env"
-  (cd "$HERE" && bun scripts/render.ts) || die "render failed"
-  ip=$(host_ip)
-  log "$name on $ip"
-  local ssh_opts=(-o BatchMode=yes -o StrictHostKeyChecking=accept-new)
-  [[ -z ${CHAMBERBOX_SSH_KEY:-} ]] || ssh_opts+=(-i "$CHAMBERBOX_SSH_KEY" -o IdentitiesOnly=yes)
-  ssh_vm() { ssh "${ssh_opts[@]}" -o ConnectTimeout=10 "$admin@$ip" "$@"; }
+# The arguments of render-secrets.sh the site decides (no secrets), as one shell-quoted string for the host's shell.
+render_args() {
+  printf -- "--relay '%s' --whatsapp '%s' --fastmail '%s' --mcp '%s' --stt-apps '%s' --agent-config '%s' %s" \
+    "$(devs_with homeProxy | tr '\n' ' ')" "$(whatsapp_bridges | tr '\n' ' ')" "$(devs_with fastmail | tr '\n' ' ')" \
+    "$(mcp_entries | tr '\n' ' ')" "$(stt_apps | tr '\n' ' ')" "$(site .agent.configRepo)" "$(dev_names | tr '\n' ' ')"
+}
 
-  ssh_vm "sudo install -d -o $admin -g $admin -m 0755 $remote && sudo install -d -o root -g root -m 0700 $secrets"
-  if [[ -n $front ]]; then
-    ssh_vm "sudo docker network inspect $front >/dev/null 2>&1" || die "network $front missing: deploy the front first"
+# What the steps below act on, from site.json; SUDO is the prefix of a privileged command on the host ("sudo" over ssh,
+# nothing for the release, which already runs as root).
+site_vars() {
+  NAME=$(site .name); ADMIN=$(site .adminUser); FRONT=$(site .front.network); CONFIG=$(site .agent.configRepo)
+  REMOTE=/opt/$NAME; SECRETS=/etc/$NAME/secrets
+}
+# Excluded from the tree on the host; --delete removes what the host has and the tree does not.
+RSYNC_EXCLUDES=(
+  --exclude '.git/' --exclude '.cache/' --exclude 'test/' --exclude '.github/' --exclude 'stt/eval/'
+  --exclude '.env*' --exclude '*.key' --exclude 'node_modules/' --exclude '.venv/' --exclude '.turbo/'
+)
+
+# Runs one command line on the host: over ssh (app) or here, as root (release).
+host() { if [[ $WHERE == local ]]; then bash -c "$1"; else ssh_vm "$1"; fi; }
+
+# The network of the front and the volumes of other projects must exist.
+host_needs() {
+  local v
+  if [[ -n $FRONT ]]; then
+    host "$SUDO docker network inspect $FRONT >/dev/null 2>&1" || die "network $FRONT missing: deploy the front first"
   fi
   for v in $(mount_volumes); do
-    ssh_vm "sudo docker volume inspect $v >/dev/null 2>&1" || die "volume $v missing: deploy its owner first"
+    host "$SUDO docker volume inspect $v >/dev/null 2>&1" || die "volume $v missing: deploy its owner first"
   done
+}
+
+# The command line of the steps on the host once the tree and the secrets are there: units, firewall, images, compose,
+# the bind-mounted config refresh and, last, keeping the render input. app and release-local run this same text.
+host_steps() {
+  local dc="$SUDO docker compose --env-file $SECRETS/compose.env"
+  printf '%s\n' "$SUDO install -m 0644 $REMOTE/systemd/$NAME-backup.service $REMOTE/systemd/$NAME-backup.timer $REMOTE/systemd/$NAME-box-fw.service /etc/systemd/system/ \
+    && $SUDO systemctl daemon-reload && $SUDO systemctl enable --now $NAME-backup.timer \
+    && $SUDO systemctl enable $NAME-box-fw.service && $SUDO systemctl restart $NAME-box-fw.service \
+    && cd $REMOTE && $SUDO docker build --pull -t chamberbox-box:local box \
+    && $SUDO docker build -f stt/Dockerfile -t chamberbox-stt:local . \
+    && { [ -z \"$(devs_with whatsapp)\" ] || $SUDO docker build -t chamberbox-whatsapp:local whatsapp; } \
+    && { [ -z \"$(devs_with fastmail)\" ] || $SUDO docker build -t chamberbox-fastmail:local fastmail; } \
+    && $dc up -d --wait --wait-timeout 300 --remove-orphans \
+    && { $dc exec -T caddy cat /etc/caddy/Caddyfile | cmp -s - Caddyfile \
+         || { echo 'Caddyfile changed: recreating caddy'; $dc up -d --wait --force-recreate --no-deps caddy; }; } \
+    && { pid=\$($SUDO docker inspect -f '{{.State.Pid}}' \$($dc ps -q oauth2-proxy)); \
+         $SUDO cmp -s /proc/\$pid/root/etc/oauth2-proxy/allowed-emails developers.emails \
+           && $SUDO cmp -s /proc/\$pid/root/etc/oauth2-proxy/oauth2-proxy.cfg oauth2-proxy/oauth2-proxy.cfg \
+         || { echo 'oauth2-proxy allowlist/config changed: recreating oauth2-proxy'; $dc up -d --wait --force-recreate --no-deps oauth2-proxy; }; } \
+    && $dc ps \
+    && $SUDO bash $REMOTE/render-secrets.sh --promote '$CONFIG'"
+  # rsync replaces bind-mounted files with new inodes; a running container keeps the old file, so the checks above
+  # recreate caddy / oauth2-proxy whenever what they see differs (certificates live in the caddy-data volume; login
+  # sessions are cookies, so recreating oauth2-proxy signs nobody out). oauth2-proxy has no cat, and docker cp
+  # follows the host path, so its view is read through /proc/<pid>/root. Only a deploy that got this far keeps its
+  # render input (render-secrets.sh --promote).
+}
+
+deploy_app() {
+  local ip keys pub repo
+  WHERE=ssh; SUDO=sudo
+  site_vars
+  (cd "$HERE" && bun scripts/render.ts) || die "render failed"
+  ip=$(host_ip)
+  log "$NAME on $ip"
+  local ssh_opts=(-o BatchMode=yes -o StrictHostKeyChecking=accept-new)
+  [[ -z ${CHAMBERBOX_SSH_KEY:-} ]] || ssh_opts+=(-i "$CHAMBERBOX_SSH_KEY" -o IdentitiesOnly=yes)
+  ssh_vm() { ssh "${ssh_opts[@]}" -o ConnectTimeout=10 "$ADMIN@$ip" "$@"; }
+
+  ssh_vm "sudo install -d -o $ADMIN -g $ADMIN -m 0755 $REMOTE && sudo install -d -o root -g root -m 0700 $SECRETS"
+  host_needs
 
   # Portable rsync options only (macOS ships openrsync); permissions are normalised on the host.
-  rsync -a --delete \
-    --exclude '.git/' --exclude '.cache/' --exclude 'test/' --exclude '.github/' --exclude 'stt/eval/' \
-    --exclude '.env*' --exclude '*.key' --exclude 'node_modules/' --exclude '.venv/' --exclude '.turbo/' \
-    -e "ssh ${ssh_opts[*]}" \
-    "$HERE/" "$admin@$ip:$remote/"
-  ssh_vm "chmod -R u+rwX,go+rX,go-w $remote"
+  rsync -a --delete "${RSYNC_EXCLUDES[@]}" -e "ssh ${ssh_opts[*]}" "$HERE/" "$ADMIN@$ip:$REMOTE/"
+  ssh_vm "chmod -R u+rwX,go+rX,go-w $REMOTE"
 
-  secret_lines | ssh_vm "sudo bash $remote/render-secrets.sh --relay '$(devs_with homeProxy | tr '\n' ' ')' --whatsapp '$(whatsapp_bridges | tr '\n' ' ')' --fastmail '$(devs_with fastmail | tr '\n' ' ')' --mcp '$(mcp_entries | tr '\n' ' ')' --stt-apps '$(stt_apps | tr '\n' ' ')' $(dev_names | tr '\n' ' ')"
+  secret_lines | ssh_vm "sudo bash $REMOTE/render-secrets.sh $(render_args)"
 
   # agent-sync's deploy key, read-only on the config repository. Only its public half leaves the host (ssh-keygen -y);
   # registered once, matched by key material.
-  if [[ -n $config ]]; then
-    repo=${config#git@github.com:}; repo=${repo%.git}
-    pub=$(ssh_vm "sudo ssh-keygen -y -f $secrets/agent-config-deploy-key") || die "cannot read agent-sync's deploy key on the host"
+  if [[ -n $CONFIG ]]; then
+    repo=${CONFIG#git@github.com:}; repo=${repo%.git}
+    pub=$(ssh_vm "sudo ssh-keygen -y -f $SECRETS/agent-config-deploy-key") || die "cannot read agent-sync's deploy key on the host"
     pub=$(cut -d' ' -f1,2 <<<"$pub")
-    if ! gh api "repos/$repo/keys" --jq '.[].key' | grep -qxF "$pub"; then
-      gh api -X POST "repos/$repo/keys" -f title="$name agent-sync" -f key="$pub" -F read_only=true >/dev/null \
+    keys=$(gh api --paginate "repos/$repo/keys" --jq '.[].key')
+    if ! grep -qxF "$pub" <<<"$keys"; then
+      gh api -X POST "repos/$repo/keys" -f title="$NAME agent-sync" -f key="$pub" -F read_only=true >/dev/null \
         || die "could not register agent-sync's deploy key on $repo (gh logged in as a repo admin?)"
       log "registered agent-sync's read-only deploy key on $repo"
     fi
   fi
 
-  ssh_vm "sudo install -m 0644 $remote/systemd/$name-backup.service $remote/systemd/$name-backup.timer $remote/systemd/$name-box-fw.service /etc/systemd/system/ \
-    && sudo systemctl daemon-reload && sudo systemctl enable --now $name-backup.timer \
-    && sudo systemctl enable $name-box-fw.service && sudo systemctl restart $name-box-fw.service \
-    && cd $remote && sudo docker build --pull -t chamberbox-box:local box \
-    && sudo docker build -f stt/Dockerfile -t chamberbox-stt:local . \
-    && { [ -z \"$(devs_with whatsapp)\" ] || sudo docker build -t chamberbox-whatsapp:local whatsapp; } \
-    && { [ -z \"$(devs_with fastmail)\" ] || sudo docker build -t chamberbox-fastmail:local fastmail; } \
-    && $dc up -d --wait --wait-timeout 300 --remove-orphans \
-    && { $dc exec -T caddy cat /etc/caddy/Caddyfile | cmp -s - Caddyfile \
-         || { echo 'Caddyfile changed: recreating caddy'; $dc up -d --wait --force-recreate --no-deps caddy; }; } \
-    && { pid=\$(sudo docker inspect -f '{{.State.Pid}}' \$($dc ps -q oauth2-proxy)); \
-         sudo cmp -s /proc/\$pid/root/etc/oauth2-proxy/allowed-emails developers.emails \
-           && sudo cmp -s /proc/\$pid/root/etc/oauth2-proxy/oauth2-proxy.cfg oauth2-proxy/oauth2-proxy.cfg \
-         || { echo 'oauth2-proxy allowlist/config changed: recreating oauth2-proxy'; $dc up -d --wait --force-recreate --no-deps oauth2-proxy; }; } \
-    && $dc ps"
-  # rsync replaces bind-mounted files with new inodes; a running container keeps the old file, so the checks above
-  # recreate caddy / oauth2-proxy whenever what they see differs (certificates live in the caddy-data volume; login
-  # sessions are cookies, so recreating oauth2-proxy signs nobody out). oauth2-proxy has no cat, and docker cp
-  # follows the host path, so its view is read through /proc/<pid>/root.
+  ssh_vm "$(host_steps)"
   log "done. Next: verify (scripts/site.sh <site> verify); then open https://$(jq -r '.[0].name' "$DEVS").$(site .domain)"
+}
+
+# The release's checks, which change nothing on the host: a Linux host, root, the tools, the admin user, the front and
+# the volumes, and the retained render input against the site as it is now (render-secrets.sh --release check, status 3).
+release_preflight() {
+  WHERE=local; SUDO=
+  [[ $(uname -s) == Linux ]] || die "release runs on the Linux host itself"
+  [[ $EUID -eq 0 ]] || die "release must run as root on the host"
+  tools bun jq rsync docker systemctl openssl ssh-keygen
+  site_vars
+  (cd "$HERE" && bun scripts/render.ts) || die "render failed"
+  id "$ADMIN" >/dev/null 2>&1 || die "adminUser $ADMIN does not exist on this host"
+  host_needs
+  host "bash '$HERE/render-secrets.sh' --release check $(render_args)"
+}
+
+# The steps of app on this host: no ssh, no GitHub, and the secrets from the retained render input. The preflight runs
+# first, so a site that needs a manual deploy is refused (status 3) before the tree on the host changes.
+deploy_local() {
+  local group
+  release_preflight
+  [[ $HERE != "$REMOTE" ]] || die "run the release from a copy of the tree, not from $REMOTE"
+  log "$NAME: release on this host"
+  group=$(id -gn "$ADMIN")
+  install -d -o "$ADMIN" -g "$group" -m 0755 "$REMOTE"
+  rsync -a --delete "${RSYNC_EXCLUDES[@]}" "$HERE/" "$REMOTE/"
+  chown -R "$ADMIN:$group" "$REMOTE"
+  chmod -R u+rwX,go+rX,go-w "$REMOTE"
+
+  host "bash $REMOTE/render-secrets.sh --release local $(render_args)"
+  host "$(host_steps)"
+  log "done. Next: verify (scripts/site.sh <site> verify)"
 }
 
 case ${1:-} in
@@ -188,5 +265,9 @@ case ${1:-} in
     [[ -z $(site .agent.configRepo) ]] || tools gh
     load_env
     deploy_app ;;
-  *) echo "usage: $0 app" >&2; exit 2 ;;
+  release-check)
+    release_preflight
+    log "$NAME: release-check ok; release-local can run" ;;
+  release-local) deploy_local ;;
+  *) echo "usage: $0 <app|release-check|release-local>" >&2; exit 2 ;;
 esac
