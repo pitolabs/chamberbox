@@ -56,6 +56,7 @@
 // oom_score_adj 500, so an out-of-memory host kills a box's build before an app.
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { backgroundGuard } from "./oauth-policy";
 
 /**
  * Who signs developers in. Google: any Google account (oauthClient is a Google OAuth client). Entra ID: the accounts of
@@ -1030,7 +1031,10 @@ export function renderCaddyfile(site: Site, devs: readonly Developer[], apps: re
 				copy_headers X-Auth-Request-Email
 				@unauth status 401
 				handle_response @unauth {
-					redir * /oauth2/start?rd={uri}
+					route {
+${backgroundGuard.replace(/^/gm, "\t".repeat(6))}
+						redir * /oauth2/start?rd={uri}
+					}
 				}
 			}
 			reverse_proxy ${a.name}:${a.port} {
@@ -1072,7 +1076,10 @@ ${address(d)} {
 			copy_headers X-Auth-Request-Email
 			@unauth status 401
 			handle_response @unauth {
-				redir * /oauth2/start?rd={uri}
+				route {
+${backgroundGuard.replace(/^/gm, "\t".repeat(5))}
+					redir * /oauth2/start?rd={uri}
+				}
 			}
 		}
 		reverse_proxy box-${d.name}:3000 {

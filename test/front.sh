@@ -2,7 +2,7 @@
 # Front mode, end to end through two real Caddys: render test/fixtures/front (a site behind a front), run its Caddyfile
 # with every upstream replaced by a local stub, put a stub front in front of it (on-demand internal TLS that asks the
 # site's :8081), and check what a browser and the front see.
-# Needs caddy, bun and curl on PATH. Exit 0 when all four results PASS.
+# Needs caddy, bun and curl on PATH.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 tmp=$(mktemp -d); trap 'kill "${inner:-}" "${front:-}" 2>/dev/null || true; rm -rf "$tmp"' EXIT
@@ -55,7 +55,14 @@ get() { local h=$1; shift; curl -sk --max-time 10 --resolve "$h:19443:127.0.0.1"
 loc=$(get alex.box.example.org -o /dev/null -w '%{http_code} %header{location}' || true)
 if [[ $loc == "302 /oauth2/start?rd=/" ]]; then pass "box host without a login: 302 to /oauth2/start?rd="; else fail "box host without a login: '$loc'"; fi
 
-body=$(get ana-m.box.example.org -H 'Cookie: login=yes' -H 'X-Forwarded-Proto: http' || true)
+for mode in cors no-cors same-origin websocket navigate; do
+  result=$(get alex.box.example.org -H "Sec-Fetch-Mode: $mode" -o /dev/null -w '%{http_code}:%header{location}')
+  want=401:
+  if [[ $mode == navigate ]]; then want='302:/oauth2/start?rd=/'; fi
+  if [[ $result == "$want" ]]; then pass "$mode: $result"; else fail "$mode: $result, want $want"; fi
+done
+
+body=$(get ana-m.box.example.org -H 'Sec-Fetch-Mode: cors' -H 'Cookie: login=yes' -H 'X-Forwarded-Proto: http' || true)
 if [[ $body == "ana-m https" ]]; then pass "with a login: that developer's box, which saw X-Forwarded-Proto: https"; else fail "with a login: '$body'"; fi
 
 if get nobody.box.example.org -o /dev/null 2>/dev/null; then fail "a host that is not a box got a certificate"; else pass "a host that is not a box fails the TLS handshake"; fi
