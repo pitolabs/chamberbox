@@ -4,7 +4,7 @@
 #                              images, compose up --wait
 #   ./deploy.sh release-check  ON the host, as root: the preflight of release-local, which changes nothing on the host.
 #                              Exit status 3: the site needs a manual `app` deploy first (see below)
-#   ./deploy.sh release-local  ON the host, as root: the steps of `app` without ssh, GitHub or the secret source
+#   ./deploy.sh release-local  ON the host, as root: uses the retained secrets and fetches the gate on a cache miss
 # A site normally runs them through `scripts/site.sh <site dir> <app|release-check|release-local>`, which copies the
 # site's files over this tree. The host already runs Docker; making or resizing it is the site's own business.
 #
@@ -170,10 +170,11 @@ host_steps() {
     && { [ -z \"$(devs_with fastmail)\" ] || $SUDO docker build -t chamberbox-fastmail:local fastmail; } \
     && $dc up -d --wait --wait-timeout 300 --remove-orphans \
     && { $dc exec -T caddy cat /etc/caddy/Caddyfile | cmp -s - Caddyfile \
-         || { echo 'Caddyfile changed: recreating caddy'; $dc up -d --wait --force-recreate --no-deps caddy; }; } \
+         && $dc exec -T caddy cat /etc/caddy/oauth-gate/oauth.caddy | cmp -s - oauth-gate/oauth.caddy \
+         || { echo 'Caddy config changed: recreating caddy'; $dc up -d --wait --force-recreate --no-deps caddy; }; } \
     && { pid=\$($SUDO docker inspect -f '{{.State.Pid}}' \$($dc ps -q oauth2-proxy)); \
          $SUDO cmp -s /proc/\$pid/root/etc/oauth2-proxy/allowed-emails developers.emails \
-           && $SUDO cmp -s /proc/\$pid/root/etc/oauth2-proxy/oauth2-proxy.cfg oauth2-proxy/oauth2-proxy.cfg \
+           && $SUDO cmp -s /proc/\$pid/root/etc/oauth2-proxy/oauth2-proxy.cfg oauth-gate/oauth2-proxy.cfg \
          || { echo 'oauth2-proxy allowlist/config changed: recreating oauth2-proxy'; $dc up -d --wait --force-recreate --no-deps oauth2-proxy; }; } \
     && $dc ps \
     && $SUDO bash $REMOTE/render-secrets.sh --promote '$CONFIG'"
@@ -188,6 +189,7 @@ deploy_app() {
   local ip keys pub repo
   WHERE=ssh; SUDO=sudo
   site_vars
+  sh "$HERE/scripts/oauth-gate.sh" || die "cannot install oauth-gate"
   (cd "$HERE" && bun scripts/render.ts) || die "render failed"
   ip=$(host_ip)
   log "$NAME on $ip"
@@ -228,15 +230,16 @@ release_preflight() {
   WHERE=local; SUDO=
   [[ $(uname -s) == Linux ]] || die "release runs on the Linux host itself"
   [[ $EUID -eq 0 ]] || die "release must run as root on the host"
-  tools bun jq rsync docker systemctl openssl ssh-keygen
+  tools bun git tar jq rsync docker systemctl openssl ssh-keygen
   site_vars
+  sh "$HERE/scripts/oauth-gate.sh" || die "cannot install oauth-gate"
   (cd "$HERE" && bun scripts/render.ts) || die "render failed"
   id "$ADMIN" >/dev/null 2>&1 || die "adminUser $ADMIN does not exist on this host"
   host_needs
   host "bash '$HERE/render-secrets.sh' --release check $(render_args)"
 }
 
-# The steps of app on this host: no ssh, no GitHub, and the secrets from the retained render input. The preflight runs
+# The steps of app on this host: no ssh, and the secrets from the retained render input. The preflight runs
 # first, so a site that needs a manual deploy is refused (status 3) before the tree on the host changes.
 deploy_local() {
   local group
@@ -256,7 +259,7 @@ deploy_local() {
 
 case ${1:-} in
   app)
-    tools bun jq ssh rsync dig
+    tools bun git tar jq ssh rsync dig
     [[ -z $SSM_PATH ]] || tools aws
     [[ -z $(site .agent.configRepo) ]] || tools gh
     load_env

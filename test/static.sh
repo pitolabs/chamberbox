@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Static checks: shellcheck, the example site and the front fixture render and validate, YAML parses, third-party
 # images pinned by digest, box hardening present, versions agree, no secrets in config, front mode end to end.
-# Needs bun, caddy, curl, jq and shellcheck on PATH.
+# Needs bun, caddy, curl, jq and shellcheck on PATH; git and GitHub access until oauth-gate is installed.
 set -uo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT" || exit 1
+sh scripts/oauth-gate.sh || exit 1
 # shellcheck source=../versions.env
 source versions.env
 FAILS=0
@@ -27,7 +28,7 @@ for f in "$EX/docker-compose.yml" "$FR/docker-compose.yml" .github/workflows/ci.
   if bun -e 'Bun.YAML.parse(await Bun.file(process.argv[1]).text())' "$f" 2>/dev/null; then pass "${f#"$ROOT/"} parses"; else fail "$f invalid YAML"; fi
 done
 
-unpinned=$(cat "$EX/docker-compose.yml" "$FR/docker-compose.yml" | grep -E '^\s*image:' | grep -v '@sha256:' | grep -vE 'chamberbox-(box|whatsapp|fastmail):local')
+unpinned=$(cat "$EX/docker-compose.yml" "$FR/docker-compose.yml" oauth-gate/compose.yml | grep -E '^\s*image:' | grep -v '@sha256:' | grep -vE 'chamberbox-(box|whatsapp|fastmail):local')
 if [[ -z $unpinned ]]; then pass "third-party images pinned by digest"; else fail "unpinned: $unpinned"; fi
 if grep -qE '^FROM [^ ]+@sha256:[0-9a-f]{64}' box/Dockerfile; then pass "box base image pinned by digest"; else fail "box base image not pinned"; fi
 if [[ $(grep -cE '^\s+ports:' "$EX/docker-compose.yml") == 1 ]]; then pass "example site: exactly one service publishes ports (caddy)"; else fail "example site: more than one service publishes ports"; fi
@@ -53,12 +54,11 @@ if [[ $(jq -r '.devDependencies["@openchamber/sdk"]' package.json) == "$OPENCHAM
 else
   fail "@openchamber/sdk (package.json) or engines.openchamber (box/extensions/whatsapp/package.json) differs from OPENCHAMBER_VERSION"
 fi
-if grep -qE "\"caddy:$CADDY_VERSION-[^\"]*@sha256:" scripts/render.ts && grep -q "oauth2-proxy:v$OAUTH2_PROXY_VERSION@" scripts/render.ts; then pass "scripts/render.ts agrees with versions.env"; else fail "scripts/render.ts image versions differ from versions.env"; fi
 if grep -qi 'oh-my-open\|omo' box/Dockerfile box/opencode.json; then fail "OMO referenced (not supported on OpenCode 2 yet)"; else pass "no OMO in the box"; fi
 if grep -qE '\bmapfile\b' <<<"$(grep -vE '^\s*#' verify.sh deploy.sh scripts/site.sh)"; then fail "laptop scripts use mapfile (not in macOS bash 3.2)"; else pass "laptop scripts avoid mapfile (macOS bash 3.2)"; fi
 if grep -qE 'rsync .*--(chmod|chown|info|usermap|groupmap)' deploy.sh; then fail "rsync options unsupported by macOS openrsync"; else pass "rsync options macOS-safe"; fi
 if out=$(CHAMBERBOX_ENV_FILE=/nonexistent CHAMBERBOX_SECRETS_SSM_PATH=/example/ ./deploy.sh app 2>&1) || [[ $out != *"both set"* ]]; then fail "deploy.sh accepts two secret sources"; else pass "deploy.sh refuses two secret sources"; fi
-if grep -rqE '[0-9a-f]{64}' box/opencode.json oauth2-proxy/ site.json developers.json; then fail "key-like value in committed config"; else pass "no key-like values in committed config"; fi
+if grep -rqE '[0-9a-f]{64}' box/opencode.json site.json developers.json; then fail "key-like value in committed config"; else pass "no key-like values in committed config"; fi
 # Every replacement in box/retired-models.json must be a model the template seeds, or the migration drops the old
 # entry without adding anything; no retired model may still be seeded.
 missing=$(jq -rn --slurpfile r box/retired-models.json --slurpfile t box/opencode.json \

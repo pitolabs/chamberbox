@@ -178,8 +178,8 @@ describe("Caddyfile", () => {
 	const c = renderCaddyfile(site, devs);
 	test("each box admits only its own developer's email", () => {
 		expect(c).toContain(`${HOST("alex")} {`);
-		expect(c).toContain("uri /oauth2/auth?allowed_emails=alex%40example.com");
-		expect(c).toContain("uri /oauth2/auth?allowed_emails=ana%40example.com");
+		expect(c).toContain("/oauth2/auth?allowed_emails=alex%40example.com {uri}\n");
+		expect(c).toContain("/oauth2/auth?allowed_emails=ana%40example.com {uri}\n");
 		const alex = c.slice(c.indexOf(`${HOST("alex")} {`), c.indexOf("reverse_proxy box-alex:3000"));
 		expect(alex).not.toContain("ana%40example.com");
 	});
@@ -187,16 +187,15 @@ describe("Caddyfile", () => {
 		expect(c).not.toContain("auth.box.example.com");
 		for (const d of devs) {
 			const s = c.slice(c.indexOf(`${HOST(d.name)} {`));
-			expect(s.indexOf("handle /oauth2/*")).toBeGreaterThan(-1);
-			expect(s.indexOf("handle /oauth2/*")).toBeLessThan(s.indexOf("forward_auth"));
+			expect(s.indexOf("import oauth_endpoints")).toBeGreaterThan(-1);
+			expect(s.indexOf("import oauth_endpoints")).toBeLessThan(s.indexOf("import oauth_required"));
 		}
-		expect(c).toContain("redir * /oauth2/start?rd={uri}");
 	});
-	test("every box site is behind forward_auth before reverse_proxy", () => {
+	test("every box site is behind the login before reverse_proxy", () => {
 		for (const d of devs) {
 			const s = c.slice(c.indexOf(`${HOST(d.name)} {`));
-			expect(s.indexOf("forward_auth")).toBeGreaterThan(-1);
-			expect(s.indexOf("forward_auth")).toBeLessThan(s.indexOf(`reverse_proxy box-${d.name}:3000`));
+			expect(s.indexOf("import oauth_required")).toBeGreaterThan(-1);
+			expect(s.indexOf("import oauth_required")).toBeLessThan(s.indexOf(`reverse_proxy box-${d.name}:3000`));
 		}
 	});
 	test("without a front: no ask site, no plain-HTTP box sites", () => {
@@ -247,10 +246,10 @@ describe("compose", () => {
 		expect(env.OAUTH2_PROXY_REDIRECT_URL).toBe("/oauth2/callback");
 		expect(env.OAUTH2_PROXY_COOKIE_DOMAINS).toBeUndefined();
 	});
-	test("oauth2-proxy signs in with the site's provider: Google refreshes hourly, Entra ID pins the tenant and the UPN", () => {
+	test("oauth2-proxy signs in with the site's provider: Google keeps the shared refresh, Entra ID pins the tenant and the UPN", () => {
 		const google = y.services["oauth2-proxy"].environment;
 		expect(google.OAUTH2_PROXY_PROVIDER).toBe("google");
-		expect(google.OAUTH2_PROXY_COOKIE_REFRESH).toBe("1h");
+		expect(google.OAUTH2_PROXY_COOKIE_REFRESH).toBeUndefined();
 		expect(google.OAUTH2_PROXY_OIDC_ISSUER_URL).toBeUndefined();
 		const tenantId = "00000000-1111-2222-3333-444444444444";
 		const entra = compose(devs, siteWith({ login: { provider: "entra-id", tenantId } })).services["oauth2-proxy"]
@@ -463,12 +462,12 @@ describe("hosted apps (apps.json)", () => {
 	});
 	test("a google app admits only its listed developers", () => {
 		const m = siteBlock("mastra.example.com");
-		expect(m).toContain("uri /oauth2/auth?allowed_emails=alex%40example.com\n");
+		expect(m).toContain("/oauth2/auth?allowed_emails=alex%40example.com {uri}\n");
 		expect(m).not.toContain("ana%40example.com");
 	});
 	test("a public app has no login gate and never receives a client-sent login header", () => {
 		const p = siteBlock("api.example.com");
-		expect(p).not.toContain("forward_auth");
+		expect(p).not.toContain("import oauth_");
 		expect(p).not.toContain("oauth2-proxy");
 		expect(p.indexOf("request_header -X-Auth-Request-Email")).toBeLessThan(p.indexOf("reverse_proxy api:8080"));
 	});

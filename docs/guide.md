@@ -30,9 +30,11 @@ hash), and runs `scripts/site.sh <site dir> <render|check|app|verify|release-che
 datasource move the pin to the newest `main` with a regex manager on `versions.env` (`currentDigest` capture,
 `currentValueTemplate: "main"`), so an upgrade is one change whose CI runs `check`.
 
-`scripts/site.sh` copies the site's files over the tree, renders, then: `check` validates the Caddyfile (through the
+`scripts/site.sh` copies the site's files over the tree, installs the pinned
+[oauth-gate](https://github.com/pitolabs/oauth-gate) (`scripts/oauth-gate.sh`: needs git, and GitHub access when that
+commit is not installed or cached yet), renders, then: `check` validates the Caddyfile (through the
 pinned Caddy image) and the compose file; `app` runs `./deploy.sh app`; `verify` runs `./verify.sh`;
-`render` with `CHAMBERBOX_OUT=<dir>` writes the generated files there for a review.
+`render` with `CHAMBERBOX_OUT=<dir>` writes the generated files, with a copy of `oauth-gate/`, there for a review.
 
 ## Deploy
 
@@ -42,6 +44,9 @@ pinned Caddy image) and the compose file; `app` runs `./deploy.sh app`; `verify`
 `render-secrets.sh` on the host over ssh stdin; registers agent-sync's deploy key on the config repository (with
 `gh`, only with `agent.configRepo`); installs the backup and firewall units; builds the images on the host;
 `docker compose up -d --wait`; and recreates Caddy or oauth2-proxy when their bind-mounted files changed.
+
+To roll back, move the site's pin to the previous commit, deploy again and run `verify`: the gate's version moves with
+the chamberbox commit.
 
 For a host-side release, first deploy once with `app`. It keeps only the render inputs the site used in
 `/etc/<name>/secrets/render-input.env` (root, 0600). In a temporary checkout on the Linux host, as root, run
@@ -211,8 +216,9 @@ A new developer then needs no change in the front. Hosted apps are refused in th
 ## Upgrades
 
 Versions live in `versions.env`, `box/Dockerfile` (OpenChamber, OpenCode, base digest, CLI tarballs),
-`scripts/render.ts` (Caddy, oauth2-proxy, Tailscale, socat digests) and `whatsapp/Dockerfile` (GOWA tag + digest);
-`test/static.sh` fails when they disagree. They are bumped here on request; a site picks them up
+`scripts/render.ts` (Tailscale, socat digests), `oauth-gate.lock` (the
+[oauth-gate](https://github.com/pitolabs/oauth-gate) commit that pins Caddy, oauth2-proxy and their shared config) and
+`whatsapp/Dockerfile` (GOWA tag + digest); `test/static.sh` fails when they disagree. They are bumped here on request; a site picks them up
 by moving its pin and deploying. State is on volumes, so containers are recreated freely; self-update is off in the image.
 OpenChamber bundles its OpenCode: `OPENCODE_VERSION` is the version in its `build/opencode-server/assets/manifest.json`.
 The speech-to-text is upgraded in its own site.

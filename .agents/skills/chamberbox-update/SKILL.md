@@ -31,7 +31,7 @@ The guide's "Upgrades" lists where versions live; `test/static.sh` cross-checks 
 
 ```bash
 grep -rnE 'sha256:[0-9a-f]{64}|@[0-9]+\.[0-9]+\.[0-9]+|==[0-9]|_VERSION=|ARG [A-Z_]+=|version: "|uses: ' \
-  versions.env box/Dockerfile */Dockerfile scripts/render.ts .github/workflows pyproject.toml package.json
+  versions.env box/Dockerfile */Dockerfile scripts/render.ts oauth-gate.lock .github/workflows pyproject.toml package.json
 ```
 
 Latest-version lookups (run them in parallel):
@@ -39,7 +39,7 @@ Latest-version lookups (run them in parallel):
 | Kind | Command |
 |---|---|
 | npm (OpenChamber, OpenCode, TypeScript) | `npm view <pkg> version`. OpenCode's `time` is full of `0.0.0-dev-*`, so use `version` |
-| GitHub releases (gh, jq, ripgrep, Caddy, oauth2-proxy, Tailscale, GOWA, shellcheck, Bun, actions) | `gh release view -R <owner/repo> --json tagName -q .tagName`. OpenChamber is `openchamber/openchamber`, OpenCode `anomalyco/opencode` (npm metadata has no repo field) |
+| GitHub releases (gh, jq, ripgrep, Tailscale, GOWA, shellcheck, Bun, actions) | `gh release view -R <owner/repo> --json tagName -q .tagName`. OpenChamber is `openchamber/openchamber`, OpenCode `anomalyco/opencode` (npm metadata has no repo field) |
 | Image digest (multi-arch index) | `docker buildx imagetools inspect <image:new-tag> --format '{{json .Manifest.Digest}}'`, using the exact tag that will be pinned, never `latest`. Re-check unchanged tags too, since bases get rebuilt |
 | Docker Hub tags without releases (alpine/socat) | `curl -s 'https://hub.docker.com/v2/repositories/<repo>/tags?page_size=8&ordering=last_updated' \| jq -r '.results[].name'` |
 | apt / apk pins inside a base | `docker run --rm <base@digest> sh -c 'apt-get update -qq; apt-cache policy <pkg>'` (`apk policy` on Alpine); a pin that disappears breaks the build |
@@ -64,7 +64,9 @@ flags, config renames and minimum runtimes. Known traps:
 - `@openchamber/sdk` in `package.json` and `engines.openchamber` in `box/extensions/whatsapp/package.json` move with
   `OPENCHAMBER_VERSION`; then `bun run build:extensions`.
 - Keep each base on its current major line unless step 0 said otherwise; only the digest moves.
-- Compose images live in `scripts/render.ts` (keep the `export const <NAME>_IMAGE =` shape Renovate matches).
+- Compose images live in `scripts/render.ts` (keep the `export const <NAME>_IMAGE =` shape Renovate matches). Caddy and
+  oauth2-proxy are not bumped here: move `oauth-gate.lock` to a newer
+  [oauth-gate](https://github.com/pitolabs/oauth-gate) commit.
 - **Python:** the direct dependencies are the exact pins in `pyproject.toml`; `uv.lock` holds the rest with hashes.
   Bump with `uv lock --upgrade-package <pkg>`. uv itself is pinned in CI's setup-uv `version`.
 

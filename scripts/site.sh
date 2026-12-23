@@ -8,7 +8,7 @@
 #   release-check   ./deploy.sh release-check: ON the host, as root, changes nothing there. Exit status 3: the site
 #            cannot be released from what the host retained (a new secret key, an agent.configRepo no `app` deploy
 #            registered): run `app`
-#   release-local   ./deploy.sh release-local: ON the host, as root, the steps of `app` without ssh, GitHub or AWS
+#   release-local   ./deploy.sh release-local: ON the host, as root, with the retained secrets and pinned gate
 #   verify   ./verify.sh
 # site.json and developers.json are required; the other entries are optional (this tree's neutral defaults stay).
 set -euo pipefail
@@ -34,6 +34,13 @@ done
 [[ -e $SITE/apps.json ]] || printf '[]\n' > "$ROOT/apps.json"
 
 cd "$ROOT"
+# Deploy commands install the gate and render from this overlay themselves.
+case $CMD in
+  app|release-check|release-local) exec ./deploy.sh "$CMD" ;;
+  render|check) sh scripts/oauth-gate.sh ;;
+  verify) ;;
+  *) die "unknown command $CMD (render|check|app|release-check|release-local|verify)" ;;
+esac
 if [[ -n ${CHAMBERBOX_OUT:-} ]]; then
   mkdir -p "$CHAMBERBOX_OUT"
   bun scripts/render.ts --out "$CHAMBERBOX_OUT"
@@ -43,9 +50,5 @@ fi
 case $CMD in
   render) ;;
   check) test/site-check.sh "${CHAMBERBOX_OUT:-$ROOT}" ;;
-  app) ./deploy.sh app ;;
-  release-check) ./deploy.sh release-check ;;
-  release-local) ./deploy.sh release-local ;;
   verify) ./verify.sh ;;
-  *) die "unknown command $CMD (render|check|app|release-check|release-local|verify)" ;;
 esac

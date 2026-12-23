@@ -32,8 +32,10 @@ jobs:
           set -euo pipefail
           mkdir -p .cache/bin
           curl -fsSL https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz | tar -xJ -C .cache/bin --strip-components=1
-          # The Caddy release comes from versions.env (a Renovate run updates it together with render.ts).
-          . ./versions.env
+          # The Caddy release is the one the pinned oauth-gate runs.
+          sh scripts/oauth-gate.sh
+          # shellcheck source=/dev/null
+          . ./oauth-gate/versions.sh
           curl -fsSL "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_amd64.tar.gz" | tar -xz -C .cache/bin caddy
           echo "$PWD/.cache/bin" >> "$GITHUB_PATH"
       - name: Static checks (includes test/app-gate.sh and test/front.sh)

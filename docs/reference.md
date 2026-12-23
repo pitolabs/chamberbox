@@ -99,11 +99,11 @@ extension's service, 0600, not on a volume). Variables:
 |---|---|
 |`site.json`, `developers.json`, `apps.json`|the example site|
 |`scripts/render.ts`|validation and rendering; image pins|
+|`oauth-gate.lock`, `scripts/oauth-gate.sh`|the pinned [oauth-gate](https://github.com/pitolabs/oauth-gate) commit (Caddy and oauth2-proxy images, shared config and Caddy snippets) and its installer into `oauth-gate/`|
 |`scripts/site.sh`|runs a site: overlay, render, `check`/`app`/`verify` or `release-check`/`release-local` on the host|
 |`deploy.sh`, `render-secrets.sh`|laptop-side deploy; host-side secret rendering (fails closed)|
 |`host-firewall.sh`, `backup.sh`|box-to-host block; nightly restic backup|
 |`verify.sh`, `test/box-probe.sh`|acceptance against the live host|
 |`box/`|box image: Dockerfile, entrypoint, agent-sync and link-agent, the WhatsApp extension (`extensions/whatsapp`, `whatsapp-extension.mjs`), voice seeding, example OpenCode config|
 |`whatsapp/`, `fastmail/`|gate images|
-|`oauth2-proxy/oauth2-proxy.cfg`|oauth2-proxy in forward_auth mode; the provider's settings come from `login` through the compose file|
 |`test/`|renderer tests, `static.sh`, `app-gate.sh`, `front.sh` (with `fixtures/front`), `site-check.sh`|

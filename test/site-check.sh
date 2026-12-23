@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Validates a rendered site: test/site-check.sh [dir] (default: the repository root, after bun scripts/render.ts).
-# 1. caddy validate on the Caddyfile, with the Caddy image pinned in scripts/render.ts (docker run: no local Caddy).
+# 1. caddy validate on the Caddyfile, with oauth-gate's pinned Caddy image (docker run: no local Caddy).
 # 2. docker compose config -q on docker-compose.yml. Compose needs every env_file to exist: with CI set, empty
 #    stand-ins are created under /etc/<name>/secrets with sudo; elsewhere the step runs only when that directory exists.
 set -euo pipefail
@@ -12,8 +12,9 @@ FAILS=0
 pass() { printf 'PASS  %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*"; FAILS=$((FAILS + 1)); }
 
-image=$(cd "$ROOT" && bun -e 'import { CADDY_IMAGE } from "./scripts/render"; console.log(CADDY_IMAGE)')
-if out=$(docker run --rm -v "$DIR/Caddyfile:/etc/caddy/Caddyfile:ro" "$image" \
+image=$(bun -e 'console.log(Bun.YAML.parse(await Bun.file(process.argv[1]).text()).services.caddy.image)' "$DIR/oauth-gate/compose.yml")
+if out=$(docker run --rm -v "$DIR/Caddyfile:/etc/caddy/Caddyfile:ro" \
+  -v "$DIR/oauth-gate/oauth.caddy:/etc/caddy/oauth-gate/oauth.caddy:ro" "$image" \
   caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile 2>&1); then
   pass "$NAME: Caddyfile validates ($image)"
 else

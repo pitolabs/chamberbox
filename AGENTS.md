@@ -27,10 +27,14 @@ Hosted apps need this Caddy to own 80 and 443: `validateApps` refuses them with 
 
 Proof: `test/front.sh`.
 
-## Image pins live in `scripts/render.ts`
+## Image pins live in `scripts/render.ts`; the login gate's in `oauth-gate.lock`
 
-The compose images are constants in `scripts/render.ts`; sites render the compose file at deploy time. A Renovate
-run (on request) updates them through the first `customManagers` regex in `renovate.json`, which reads:
+Caddy and oauth2-proxy (images, shared config, Caddy snippets) come from
+[pitolabs/oauth-gate](https://github.com/pitolabs/oauth-gate) at the commit in `oauth-gate.lock`;
+`scripts/oauth-gate.sh` installs it into `oauth-gate/` (ignored, never edited here).
+
+The other compose images are constants in `scripts/render.ts`; sites render the compose file at deploy time. A Renovate
+run (on request) updates them through the `scripts/render.ts` manager in `renovate.json`, which reads:
 
 ```ts
 export const <NAME>_IMAGE =
@@ -40,9 +44,8 @@ export const <NAME>_IMAGE =
 (on one line or wrapped after `=`, as Biome does). Keep that shape for every image constant, and give a new image one.
 If the regex stops matching, Renovate silently stops proposing updates for that image. After changing either side,
 check that a Renovate lookup (or the Dependency Dashboard issue) lists `scripts/render.ts` under `regex`.
-`CADDY_VERSION` and `OAUTH2_PROXY_VERSION` in `versions.env` travel with them.
 
-Proof: `test/static.sh` ("scripts/render.ts agrees with versions.env").
+Proof: `test/static.sh` ("third-party images pinned by digest").
 
 ## Box models: the site's `box/opencode.json` seeds, `box/retired-models.json` migrates
 

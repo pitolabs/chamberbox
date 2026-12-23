@@ -7,6 +7,8 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 tmp=$(mktemp -d); trap 'kill "${pid:-}" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 cd "$ROOT"
+sh scripts/oauth-gate.sh
+cp -R oauth-gate "$tmp/"
 bun -e '
 import { renderCaddyfile, validate, validateApps, validateSite } from "./scripts/render";
 const site = validateSite({
@@ -20,7 +22,7 @@ const c = renderCaddyfile(site, devs, apps);
 const start = c.indexOf("app.example.com {");
 await Bun.write(process.argv[1], c.slice(start, c.indexOf("\n}", start) + 2));' "$tmp/site"
 {
-  printf '{\n\tauto_https off\n\tadmin off\n}\n(common) {\n}\n'
+  printf '{\n\tauto_https off\n\tadmin off\n}\nimport oauth-gate/oauth.caddy\n(common) {\n}\n'
   sed -e 's#^app.example.com {#http://127.0.0.1:19400 {#' -e 's#oauth2-proxy:4180#127.0.0.1:19401#' -e 's#app:4111#127.0.0.1:19402#' "$tmp/site"
   printf '\nhttp://127.0.0.1:19401 {\n\theader X-Auth-Request-Email "real@example.com"\n\trespond 202\n}\n'
   printf 'http://127.0.0.1:19402 {\n\trespond "[{http.request.header.X-Auth-Request-Email}]"\n}\n'

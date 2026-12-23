@@ -23,6 +23,9 @@ sh scripts/ruff.sh format --check . && sh scripts/ruff.sh check . && uv run --lo
 mise run check                                             # gitleaks, workflows, shellcheck, osv-scanner
 ```
 
+`test/static.sh` first installs the pinned [oauth-gate](https://github.com/pitolabs/oauth-gate)
+(`sh scripts/oauth-gate.sh`, needs GitHub access once).
+
 CI also builds the box, WhatsApp and Fastmail images on arm64 and smoke-tests them.
 
 ## The hooks

@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // Renders a site (site.json, developers.json, apps.json) into the files deploy.sh ships: docker-compose.yml,
-// Caddyfile, developers.emails, site.env and the systemd units. None of them is committed.
+// Caddyfile, developers.emails, site.env and the systemd units. None of them is committed. The Caddyfile and compose
+// file use oauth-gate/ (scripts/oauth-gate.sh installs it first), which is copied next to them in another --out.
 //   Usage: bun scripts/render.ts [--site <dir>] [--out <dir>]   (both default to the repository root)
 //
 // Isolation model (one box per developer):
@@ -56,7 +57,6 @@
 // oom_score_adj 500, so an out-of-memory host kills a box's build before an app.
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { backgroundGuard } from "./oauth-policy";
 
 /**
  * Who signs developers in. Google: any Google account (oauthClient is a Google OAuth client). Entra ID: the accounts of
@@ -138,12 +138,8 @@ export interface Developer {
 	mcp?: Mcp[];
 }
 
-export const CADDY_IMAGE =
-	"caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0";
 export const TAILSCALE_IMAGE =
 	"tailscale/tailscale:v1.106.6@sha256:b6f00ab1c0a8423591e587847c58ac21f64c043fc644a161a7f85791dbd94f45";
-export const OAUTH2_PROXY_IMAGE =
-	"quay.io/oauth2-proxy/oauth2-proxy:v7.15.5@sha256:8498b0d0ef0a7b29686414000a08aee467f02d0299c9ed1e006a8f33fc017916";
 export const SOCAT_IMAGE =
 	"alpine/socat:1.8.1.3@sha256:9377a8c05fe81402d2f68885eb417d485c02c1456b9ca6b8b60ce09064252908";
 export const HOME_PROXY_URL = "http://home-proxy:8888";
@@ -877,10 +873,11 @@ x-box-hardening: &box-hardening
 
 services:
   caddy:
-    image: ${CADDY_IMAGE}
+    extends: { file: ./oauth-gate/compose.yml, service: caddy }
     restart: unless-stopped${caddyEdge}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./oauth-gate/oauth.caddy:/etc/caddy/oauth-gate/oauth.caddy:ro
       - caddy-data:/data
       - caddy-config:/config
     networks:
@@ -889,18 +886,20 @@ services:
 
   oauth2-proxy:
     # ${LOGIN_NAME[site.login.provider]} login. Caddy asks it via forward_auth; it never proxies box traffic.
-    image: ${OAUTH2_PROXY_IMAGE}
+    extends: { file: ./oauth-gate/compose.yml, service: oauth2-proxy }
     restart: unless-stopped
-    command: ["--config=/etc/oauth2-proxy/oauth2-proxy.cfg"]
     environment:
       # Relative: the callback is built from the host the developer signed in on (<dev>.${site.domain}).
       # No cookie domain: the session cookie is host-only, so each box has its own login.
-      OAUTH2_PROXY_REDIRECT_URL: /oauth2/callback${renderLoginEnv(site.login)}
+      OAUTH2_PROXY_REDIRECT_URL: /oauth2/callback
+      OAUTH2_PROXY_COOKIE_NAME: _chamberbox_auth
+      # X-Forwarded-* is trusted from Caddy's fixed address only.
+      OAUTH2_PROXY_TRUSTED_PROXY_IPS: 172.31.128.10/32${renderLoginEnv(site.login)}
     env_file:
       # OAUTH2_PROXY_CLIENT_ID, OAUTH2_PROXY_CLIENT_SECRET, OAUTH2_PROXY_COOKIE_SECRET
       - ${S}/oauth2-proxy.env
     volumes:
-      - ./oauth2-proxy/oauth2-proxy.cfg:/etc/oauth2-proxy/oauth2-proxy.cfg:ro
+      - ./oauth-gate/oauth2-proxy.cfg:/etc/oauth2-proxy/oauth2-proxy.cfg:ro
       - ./developers.emails:/etc/oauth2-proxy/allowed-emails:ro
     expose: ["4180"]
     read_only: true
@@ -991,12 +990,11 @@ networks:
 
 const LOGIN_NAME: Record<Login["provider"], string> = { google: "Google", "entra-id": "Microsoft Entra ID" };
 
-/** oauth2-proxy's provider settings (environment overrides oauth2-proxy.cfg, which holds what every site shares). */
+/** oauth2-proxy's provider settings (environment overrides the oauth-gate config, which holds the shared options). */
 function renderLoginEnv(login: Login): string {
 	if (login.provider === "google")
 		return `
-      OAUTH2_PROXY_PROVIDER: google
-      OAUTH2_PROXY_COOKIE_REFRESH: 1h`;
+      OAUTH2_PROXY_PROVIDER: google`;
 	return `
       # One tenant: the app registration is single-tenant, and the issuer pins the tenant's own tokens.
       OAUTH2_PROXY_PROVIDER: entra-id
@@ -1017,26 +1015,12 @@ export function renderCaddyfile(site: Site, devs: readonly Developer[], apps: re
 			const body =
 				a.access === "google"
 					? `	# ${LOGIN_NAME[site.login.provider]} sign-in on this host; then only ${(a.users ?? []).join(", ")} get through.
-	handle /oauth2/* {
-		reverse_proxy oauth2-proxy:4180
-	}
+	import oauth_endpoints oauth2-proxy:4180
 	handle {
-		# route keeps this order (a plain handle sorts forward_auth before request_header, which then strips the
-		# login header forward_auth just set): drop what the client sent, log in, copy the email, then proxy.
-		# The app may trust X-Auth-Request-Email.
+		# route keeps this order: oauth_required drops a client-sent login header, logs in and copies the verified
+		# email, then proxy. The app may trust X-Auth-Request-Email.
 		route {
-			request_header -X-Auth-Request-Email
-			forward_auth oauth2-proxy:4180 {
-				uri /oauth2/auth?allowed_emails=${(a.users ?? []).map((u) => encodeURIComponent(emailOf.get(u) ?? "")).join(",")}
-				copy_headers X-Auth-Request-Email
-				@unauth status 401
-				handle_response @unauth {
-					route {
-${backgroundGuard.replace(/^/gm, "\t".repeat(6))}
-						redir * /oauth2/start?rd={uri}
-					}
-				}
-			}
+			import oauth_required oauth2-proxy:4180 /oauth2/auth?allowed_emails=${(a.users ?? []).map((u) => encodeURIComponent(emailOf.get(u) ?? "")).join(",")} {uri}
 			reverse_proxy ${a.name}:${a.port} {
 				flush_interval -1
 			}
@@ -1065,26 +1049,16 @@ ${body}
 ${address(d)} {
 	import common
 	# ${LOGIN_NAME[site.login.provider]} sign-in, callback and sign-out for this box, on its own host.
-	handle /oauth2/* {
-		reverse_proxy oauth2-proxy:4180
-	}
+	import oauth_endpoints oauth2-proxy:4180
 	# Everything else: only ${d.email} gets through, even with a valid login for another box.
 	# Explicit handle blocks are mutually exclusive, so /oauth2/* above is never itself gated.
 	handle {
-		forward_auth oauth2-proxy:4180 {
-			uri /oauth2/auth?allowed_emails=${encodeURIComponent(d.email)}
-			copy_headers X-Auth-Request-Email
-			@unauth status 401
-			handle_response @unauth {
-				route {
-${backgroundGuard.replace(/^/gm, "\t".repeat(5))}
-					redir * /oauth2/start?rd={uri}
-				}
+		route {
+			import oauth_required oauth2-proxy:4180 /oauth2/auth?allowed_emails=${encodeURIComponent(d.email)} {uri}
+			reverse_proxy box-${d.name}:3000 {
+				flush_interval -1
+				stream_close_delay 5m
 			}
-		}
-		reverse_proxy box-${d.name}:3000 {
-			flush_interval -1
-			stream_close_delay 5m
 		}
 	}
 }`,
@@ -1117,6 +1091,8 @@ http://:8081 {
 		: "";
 	return `# GENERATED by scripts/render.ts from site.json, developers.json and apps.json. Do not edit.
 ${global}
+
+import oauth-gate/oauth.caddy
 
 (common) {
 	encode zstd gzip
@@ -1223,6 +1199,7 @@ if (import.meta.main) {
 		fs.mkdirSync(path.dirname(path.join(out, f)), { recursive: true });
 		fs.writeFileSync(path.join(out, f), s);
 	}
+	if (out !== root) fs.cpSync(path.join(root, "oauth-gate"), path.join(out, "oauth-gate"), { recursive: true });
 	console.log(
 		`render: ${site.name}: ${devs.length} developer(s): ${devs.map((d) => d.name).join(", ")}; ${apps.length} app(s)${apps.length ? `: ${apps.map((a) => a.name).join(", ")}` : ""}${site.front ? `; behind ${site.front.network}` : ""}`,
 	);

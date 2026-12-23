@@ -7,6 +7,14 @@
 	],
 	"customManagers": [
 		{
+			"description": "Shared OAuth gate: release tag and immutable Git revision",
+			"customType": "regex",
+			"managerFilePatterns": ["/^oauth-gate\\.lock$/"],
+			"matchStrings": ["(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)@(?<currentDigest>[a-f0-9]{40})"],
+			"depNameTemplate": "pitolabs/oauth-gate",
+			"datasourceTemplate": "github-tags"
+		},
+		{
 			"description": "Image constants in scripts/render.ts, the only place the compose images are pinned (sites render the compose file at deploy time; it is never committed). Biome wraps these constants onto two lines (`export const X_IMAGE =` then the string on the next line), so the pattern allows a line break after the `=`.",
 			"customType": "regex",
 			"managerFilePatterns": ["/^scripts/render\\.ts$/"],
@@ -14,26 +22,6 @@
 				"export const \\w+_IMAGE =\\s*\"(?<depName>[^:\"@]+):(?<currentValue>[^@\"]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""
 			],
 			"datasourceTemplate": "docker"
-		},
-		{
-			"description": "CADDY_VERSION in versions.env is the Caddy image tag without its -alpine suffix; it travels in the same branch as the compose and render.ts image bump.",
-			"customType": "regex",
-			"managerFilePatterns": ["/^versions\\.env$/"],
-			"matchStrings": ["CADDY_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
-			"depNameTemplate": "caddy",
-			"datasourceTemplate": "docker",
-			"versioningTemplate": "semver",
-			"extractVersionTemplate": "^(?<version>\\d+\\.\\d+\\.\\d+)-alpine$"
-		},
-		{
-			"description": "OAUTH2_PROXY_VERSION in versions.env is the image tag without its leading v; it travels in the same branch as the compose and render.ts image bump.",
-			"customType": "regex",
-			"managerFilePatterns": ["/^versions\\.env$/"],
-			"matchStrings": ["OAUTH2_PROXY_VERSION=(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
-			"depNameTemplate": "quay.io/oauth2-proxy/oauth2-proxy",
-			"datasourceTemplate": "docker",
-			"versioningTemplate": "semver",
-			"extractVersionTemplate": "^v(?<version>\\d+\\.\\d+\\.\\d+)$"
 		},
 		{
 			"description": "Track setup-uv in ci.yml by the # uv comment.",
@@ -46,11 +34,6 @@
 		}
 	],
 	"packageRules": [
-		{
-			"description": "versions.env holds bare versions with no digest to pin; the digest lives in render.ts and docker-compose.yml.",
-			"matchFileNames": ["versions.env"],
-			"pinDigests": false
-		},
 		{
 			"description": "The uv version in ci.yml is a bare version, not a Docker image.",
 			"matchManagers": ["custom.regex"],

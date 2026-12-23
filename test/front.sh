@@ -7,6 +7,8 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 tmp=$(mktemp -d); trap 'kill "${inner:-}" "${front:-}" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 cd "$ROOT"
+sh scripts/oauth-gate.sh
+cp -R oauth-gate "$tmp/"
 FAILS=0
 pass() { printf 'PASS  %s\n' "$*"; }
 fail() { printf 'FAIL  %s\n' "$*"; FAILS=$((FAILS + 1)); }

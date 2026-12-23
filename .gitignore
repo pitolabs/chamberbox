@@ -11,3 +11,5 @@ __pycache__/
 /developers.emails
 /site.env
 /systemd/
+/oauth-gate/
+/.oauth-gate.*/
