@@ -116,6 +116,9 @@ jobs:
           . ./versions.env
           docker run --rm --entrypoint sh chamberbox-box:local -c 'opencode --version; openchamber --version' | tee versions.txt
           grep -q "v$OPENCODE_VERSION" versions.txt && grep -q "^$OPENCHAMBER_VERSION" versions.txt
+          # The toolchains run as the box's user, from the image alone (no home volume).
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges:true --entrypoint sh chamberbox-box:local -ec '
+            bun --version; bunx --version; uv --version; uvx --version; mise --version; pulumi version; command -v pulumi-language-nodejs'
           # OpenChamber runs the OpenCode it bundles: OPENCODE_VERSION is that one. (Single quotes: the box's shell
           # expands it.)
           # shellcheck disable=SC2016

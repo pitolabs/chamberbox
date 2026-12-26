@@ -32,6 +32,30 @@ RUN set -eux; \
     chown box:box /run/chamberbox; \
     chmod 0700 /run/chamberbox
 
+# The toolchains repositories expect: Bun, uv, mise and Pulumi, each checked against its release's sha256. A copy a
+# developer installed in the home (~/.local/bin, ~/.bun/bin) wins when it comes first on their PATH.
+RUN set -eux; \
+    mkdir /tmp/tools; cd /tmp/tools; \
+    fetch() { curl -fsSL --retry 5 --retry-all-errors "$1" -o "$2"; echo "$3  $2" | sha256sum -c -; }; \
+    fetch "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64.zip" bun.zip \
+      24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159; \
+    unzip -q bun.zip; \
+    install -m 0755 bun-linux-aarch64/bun /usr/local/bin/bun; \
+    ln -s bun /usr/local/bin/bunx; \
+    fetch "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-unknown-linux-gnu.tar.gz" uv.tar.gz \
+      8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef; \
+    tar -xzf uv.tar.gz; \
+    install -m 0755 uv-aarch64-unknown-linux-gnu/uv uv-aarch64-unknown-linux-gnu/uvx /usr/local/bin/; \
+    fetch "https://github.com/jdx/mise/releases/download/v2026.12.16/mise-v2026.12.16-linux-arm64.tar.gz" mise.tar.gz \
+      884853a17131ca2ea2de6c418d5ac1c7307ac298203d18cb2e3444226ea297fc; \
+    tar -xzf mise.tar.gz; \
+    install -m 0755 mise/bin/mise /usr/local/bin/mise; \
+    fetch "https://github.com/pulumi/pulumi/releases/download/v3.280.0/pulumi-v3.280.0-linux-arm64.tar.gz" pulumi.tar.gz \
+      8fb82055a68840ff14fa65360817a5b68985bec4c3b0019c1a2cacd0963141d9; \
+    tar -xzf pulumi.tar.gz; \
+    install -m 0755 pulumi/* /usr/local/bin/; \
+    cd /; rm -rf /tmp/tools
+
 COPY entrypoint.sh /usr/local/bin/chamberbox-entrypoint
 COPY transcribe.sh /usr/local/bin/chamberbox-transcribe
 # agent-sync.mjs and github_known_hosts run in the host's agent-sync service (same image, /srv/agent its volume);

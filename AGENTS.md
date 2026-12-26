@@ -118,8 +118,8 @@ ran: `docker run --rm -d --name as-log --user 0:0 --read-only --tmpfs /tmp --tmp
 -c "sed 's/15 \* 60_000/4000/' /usr/local/lib/chamberbox/agent-sync.mjs > /tmp/a.mjs && node /tmp/a.mjs"; sleep 25;
 docker logs as-log; docker rm -f as-log`.
 
-What an agent in a box can rely on (user `box`, no root or Docker, only the home and `/workspace` persist, no Bun/uv/
-mise in the image, instructions read-only from `/etc/chamberbox/agent`) is written in each site's instruction layer.
+What an agent in a box can rely on (user `box`, no root or Docker, only the home and `/workspace` persist, Bun, uv,
+mise and Pulumi in the image, instructions read-only from `/etc/chamberbox/agent`) is written in each site's instruction layer.
 A change here that makes one of those false says so in its commit, so sites can update their layer.
 
 Proof: `bun run test`, CI's `box-image` job (cold start on an empty volume), a site's verify.

@@ -39,7 +39,7 @@ Latest-version lookups (run them in parallel):
 | Kind | Command |
 |---|---|
 | npm (OpenChamber, OpenCode, TypeScript) | `npm view <pkg> version`. OpenCode's `time` is full of `0.0.0-dev-*`, so use `version` |
-| GitHub releases (gh, jq, ripgrep, Tailscale, GOWA, shellcheck, Bun, actions) | `gh release view -R <owner/repo> --json tagName -q .tagName`. OpenChamber is `openchamber/openchamber`, OpenCode `anomalyco/opencode` (npm metadata has no repo field) |
+| GitHub releases (gh, jq, ripgrep, uv, mise, Pulumi, Tailscale, GOWA, shellcheck, Bun, actions) | `gh release view -R <owner/repo> --json tagName -q .tagName`. OpenChamber is `openchamber/openchamber`, OpenCode `anomalyco/opencode` (npm metadata has no repo field) |
 | Image digest (multi-arch index) | `docker buildx imagetools inspect <image:new-tag> --format '{{json .Manifest.Digest}}'`, using the exact tag that will be pinned, never `latest`. Re-check unchanged tags too, since bases get rebuilt |
 | Docker Hub tags without releases (alpine/socat) | `curl -s 'https://hub.docker.com/v2/repositories/<repo>/tags?page_size=8&ordering=last_updated' \| jq -r '.results[].name'` |
 | apt / apk pins inside a base | `docker run --rm <base@digest> sh -c 'apt-get update -qq; apt-cache policy <pkg>'` (`apk policy` on Alpine); a pin that disappears breaks the build |
@@ -63,6 +63,8 @@ flags, config renames and minimum runtimes. Known traps:
 - `versions.env` and `box/Dockerfile` go together; `verify.sh` and CI read the versions from `versions.env`.
 - `@openchamber/sdk` in `package.json` and `engines.openchamber` in `box/extensions/whatsapp/package.json` move with
   `OPENCHAMBER_VERSION`; then `bun run build:extensions`.
+- Bun, uv, mise and Pulumi in `box/Dockerfile` carry their arm64 asset's sha256: `gh api
+  repos/<owner/repo>/releases/tags/<tag> --jq '.assets[] | "\(.name) \(.digest)"'`.
 - Keep each base on its current major line unless step 0 said otherwise; only the digest moves.
 - Compose images live in `scripts/render.ts` (keep the `export const <NAME>_IMAGE =` shape Renovate matches). Caddy and
   oauth2-proxy are not bumped here: move `oauth-gate.lock` to a newer
