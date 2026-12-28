@@ -67,7 +67,7 @@ load_env_ssm() {
   local json key val i aws_opts=() names=()
   [[ -z $SSM_PROFILE ]] || aws_opts+=(--profile "$SSM_PROFILE")
   [[ -z $SSM_REGION ]] || aws_opts+=(--region "$SSM_REGION")
-  while IFS= read -r key; do names+=("$SSM_PATH${key#*=}"); done < <(secret_pairs | sort -u -t= -k2)
+  while IFS= read -r key; do names+=("$SSM_PATH$key"); done < <(secret_pairs | sed 's/^[^=]*=//' | sort -u)
   # get-parameters takes 10 names at most. A missing one is reported by secret_lines.
   for ((i = 0; i < ${#names[@]}; i += 10)); do
     json=$(aws ssm get-parameters ${aws_opts[@]+"${aws_opts[@]}"} \
