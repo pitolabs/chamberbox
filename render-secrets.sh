@@ -2,7 +2,7 @@
 # Runs ON THE HOST as root, from /opt/<name> (it sources site.env next to it):
 #   render-secrets.sh [--relay '<dev> ...'] [--whatsapp '<dev>[:<account>] ...'] [--fastmail '<dev> ...']
 #                     [--mcp '<dev>:<name>:<tokenFile> ...'] [--agent-config <repo>]
-#                     [--release <check|local>] <dev>...
+#                     [--release <check|local> [--input <file>]] <dev>...
 #   render-secrets.sh --promote [<repo>]
 # deploy.sh pipes KEY=VALUE lines on stdin; values never touch argv. Keys: OAUTH2_PROXY_CLIENT_ID,
 # OAUTH2_PROXY_CLIENT_SECRET, the five RESTIC_*, MODEL_KEY_<dev> per developer,
@@ -22,6 +22,8 @@
 # ("a manual deploy is needed"), when the retained input lacks a key the site now needs, or the site's config
 # repository (--agent-config) is not the one a manual deploy registered, or agent-sync's deploy key is missing:
 # registering it needs GitHub, which a release has no credentials for, and the key is never generated in a release.
+# --input <file> (root 0600, KEY=VALUE lines): the values come from that file, sent by the site's release job, instead of the
+# retained input, which then only says which config repository is registered. A key it lacks is a refusal too.
 # `check` writes nothing under /etc (its scratch is a tmpfs directory removed on exit); `local` renders as a manual run.
 set -euo pipefail
 umask 077
@@ -50,6 +52,7 @@ FASTMAIL_DEVS=()
 MCP=()
 AGENT_REPO=
 RELEASE=
+INPUT=
 PROMOTE=0
 while [[ ${1:-} == --* ]]; do
   [[ $# -ge 2 ]] || usage "$1 needs a value"
@@ -60,12 +63,14 @@ while [[ ${1:-} == --* ]]; do
     --mcp) read -r -a MCP <<<"$2" ;;
     --agent-config) AGENT_REPO=$2 ;;
     --release) RELEASE=$2 ;;
+    --input) INPUT=$2 ;;
     --promote) PROMOTE=1; AGENT_REPO=$2 ;;
     *) usage "unknown option $1" ;;
   esac
   shift 2
 done
 [[ -z $RELEASE || $RELEASE == check || $RELEASE == local ]] || usage "--release is check or local"
+[[ -z $INPUT || -n $RELEASE ]] || usage "--input goes with --release"
 [[ -z $RELEASE ]] || REFUSE_RC=3
 [[ -z $AGENT_REPO || $AGENT_REPO =~ ^git@github\.com:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git$ ]] || usage "bad config repository '$AGENT_REPO'"
 
@@ -140,7 +145,19 @@ retained_input() {
       refuse "$RETAINED has a line this version cannot parse (values are not shown)"
     fi
   done < "$RETAINED"
+  if [[ -n $INPUT ]]; then
+    meta=$(file_meta "$INPUT") || refuse "cannot stat $INPUT"
+    [[ -f $INPUT && ! -L $INPUT && $meta == "600 $OWNER_UID" ]] || refuse "$INPUT must be a regular file, mode 0600, owned by root"
+    kept=()
+    while IFS= read -r line || [[ -n $line ]]; do
+      [[ $line =~ ^([A-Za-z0-9_-]+)=(.*)$ ]] || refuse "the secrets sent have a line that is not KEY=VALUE (values are not shown)"
+      key=${BASH_REMATCH[1]}
+      [[ -z ${kept[$key]+set} ]] || refuse "the secrets sent list $key twice"
+      kept[$key]=${BASH_REMATCH[2]}
+    done < "$INPUT"
+  fi
   for k in "${REQUIRED[@]}"; do
+    [[ -n ${kept[$k]:-} || -z $INPUT ]] || refuse "$k is not in the secrets sent"
     [[ -n ${kept[$k]:-} ]] || refuse "$k is not in the retained render input (new in this site): run a manual deploy (app)"
     V[$k]=${kept[$k]}
   done
@@ -283,7 +300,7 @@ printf 'AWS_ACCESS_KEY_ID=%s\nAWS_SECRET_ACCESS_KEY=%s\nRESTIC_PASSWORD=%s\nREST
   "${V[RESTIC_S3_REGION]}" "${V[RESTIC_S3_BUCKET]}" > "$tmp/restic.env"
 
 if [[ $RELEASE == check ]]; then
-  echo "render-secrets: release check ok: the retained render input renders for: $*"
+  echo "render-secrets: release check ok: the render input renders for: $*"
   exit 0
 fi
 

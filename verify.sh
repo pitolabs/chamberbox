@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# chamberbox verification of one site, run from the laptop after a deploy: `scripts/site.sh <site> verify`, or
+# chamberbox verification of one site, run from the laptop after a deploy, or ON the host as root with CHAMBERBOX_LOCAL=1
+# (no ssh; what only another machine can show is skipped): `scripts/site.sh <site> verify`, or
 # `./verify.sh` from a rendered tree (site.json, developers.json, apps.json, versions.env, box/retired-models.json
 # and test/stt/ are the site's). Prints evidence; exits non-zero on any FAIL.
 # Browser login (the site's provider) is the one MANUAL step, listed at the end.
@@ -34,7 +35,12 @@ OPENCHAMBER_VERSION=$(sed -n 's/^OPENCHAMBER_VERSION=//p' "$HERE/versions.env")
 
 HOST=${CHAMBERBOX_HOST:-$(jq -r '.host // empty' "$SITE")}
 [[ -n $HOST ]] || { echo 'no host: set CHAMBERBOX_HOST or "host" in site.json' >&2; exit 1; }
-if [[ $HOST =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then IP=$HOST; else IP=$(dig +short A "$HOST" | tail -1); fi
+# resolve <A|AAAA> <name>: the last address; getent where there is no dig (a host).
+resolve() {
+  if command -v dig >/dev/null; then dig +short "$2" "$1" 2>/dev/null | tail -1; return; fi
+  if [[ $1 == A ]]; then getent ahostsv4 "$2" | awk 'NR==1{print $1}'; else getent ahostsv6 "$2" | awk '$1 !~ /^::ffff:/ {print $1; exit}'; fi
+}
+if [[ $HOST =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then IP=$HOST; else IP=$(resolve A "$HOST"); fi
 [[ -n $IP ]] || { echo "verify: no server IP for $HOST" >&2; exit 1; }
 
 FAILS=0
@@ -43,7 +49,10 @@ fail() { printf 'FAIL  %s\n' "$*"; FAILS=$((FAILS + 1)); }
 SSH_KEY_OPTS=()
 [[ -z ${CHAMBERBOX_SSH_KEY:-} ]] || SSH_KEY_OPTS=(-i "$CHAMBERBOX_SSH_KEY" -o IdentitiesOnly=yes)
 # ${a[@]+…}: bash 3.2 (macOS) treats an empty array as unset under set -u.
-vm() { ssh -o BatchMode=yes ${SSH_KEY_OPTS[@]+"${SSH_KEY_OPTS[@]}"} "$ADMIN@$IP" "$@"; }
+vm() {
+  if [[ -n ${CHAMBERBOX_LOCAL:-} ]]; then bash -c "$*"; return; fi
+  ssh -o BatchMode=yes ${SSH_KEY_OPTS[@]+"${SSH_KEY_OPTS[@]}"} "$ADMIN@$IP" "$@"
+}
 dc() { vm "cd /opt/$NAME && sudo docker compose --env-file $SECRETS/compose.env $*"; }
 # -G is the connect timeout on macOS nc (-w alone does not bound connect there, so a dropped port hangs);
 # GNU/OpenBSD nc on Linux bounds connect with -w.
@@ -83,7 +92,7 @@ echo "== target *.$DOMAIN ($NAME on $IP)"
 
 echo "== DNS + TLS"
 for h in $DEVS; do
-  dns=$(dig +short "$h.$DOMAIN" A 2>/dev/null | tail -1)
+  dns=$(resolve A "$h.$DOMAIN")
   if [[ $dns == "$IP" ]]; then pass "A $h.$DOMAIN -> $IP"; else fail "A $h.$DOMAIN -> '$dns' (want $IP)"; fi
   if cert_ok "$h.$DOMAIN"; then pass "certificate valid for $h.$DOMAIN"; else fail "certificate not valid for $h.$DOMAIN"; fi
 done
@@ -93,6 +102,8 @@ for p in 22 80 443; do if port_open "$IP" "$p"; then pass "tcp/$p open"; else fa
 CLOSED="3000 4180 2019 2375 2376"
 ((FRONT)) && CLOSED+=" 8080 8081"
 for p in $CLOSED; do
+  # From the host itself the provider's firewall is not in the path: an open port here proves nothing.
+  if [[ -n ${CHAMBERBOX_LOCAL:-} ]]; then echo "SKIP  tcp/$p closed from outside: checked from the laptop"; continue; fi
   if port_open "$IP" "$p"; then fail "tcp/$p reachable from outside"; else pass "tcp/$p closed"; fi
 done
 # One line per service: its name, then each published host port (none for expose-only services). A failed `ps`
@@ -113,7 +124,7 @@ echo "== IPv6 (phones on mobile data prefer it)"
 # host-firewall.sh once dropped Caddy's replies there, so every IPv6 visit timed out while IPv4 worked.
 V6=$(vm "ip -6 addr show scope global | awk '/inet6/ {sub(/\\/.*/, \"\", \$2); print \$2; exit}'")
 for h in $DEVS; do
-  aaaa=$(dig +short "$h.$DOMAIN" AAAA 2>/dev/null | tail -1)
+  aaaa=$(resolve AAAA "$h.$DOMAIN")
   if [[ -n $V6 && $aaaa == "$V6" ]]; then pass "AAAA $h.$DOMAIN -> $V6"; else fail "AAAA $h.$DOMAIN -> '$aaaa' (VM has '$V6')"; fi
   code=$(vm "curl -s -o /dev/null -m 10 -w '%{http_code}' --resolve '$h.$DOMAIN:443:$V6' https://$h.$DOMAIN/")
   if [[ $code == 302 ]]; then pass "$h: HTTPS over IPv6 answers (302 sign-in)"; else fail "$h: HTTPS over IPv6 -> '$code' (host-firewall dropping docker-proxy replies?)"; fi
@@ -237,8 +248,12 @@ echo "== agent-sync"
 if [[ -n $CONFIG_REPO ]]; then
   # Its deploy key on the config repository: titled "<name> agent-sync" and read-only (other keys may exist).
   slug=${CONFIG_REPO#git@github.com:}; slug=${slug%.git}
-  keys=$(gh api "repos/$slug/keys" --jq "[.[] | select(.title == \"$NAME agent-sync\") | .read_only] | join(\" \")" 2>&1)
-  if [[ $keys == true ]]; then pass "$slug: deploy key '$NAME agent-sync' present, read-only"; else fail "$slug deploy key '$NAME agent-sync': '$keys'"; fi
+  if [[ -n ${CHAMBERBOX_LOCAL:-} ]]; then
+    echo "SKIP  $slug: agent-sync's deploy key on GitHub needs gh, checked from the laptop"
+  else
+    keys=$(gh api "repos/$slug/keys" --jq "[.[] | select(.title == \"$NAME agent-sync\") | .read_only] | join(\" \")" 2>&1)
+    if [[ $keys == true ]]; then pass "$slug: deploy key '$NAME agent-sync' present, read-only"; else fail "$slug deploy key '$NAME agent-sync': '$keys'"; fi
+  fi
   for d in $DEVS; do
     if dc "exec -T box-$d grep -q '^## Environment: ' /home/box/.config/opencode/AGENTS.md" </dev/null >/dev/null 2>&1; then pass "box-$d: AGENTS.md has an '## Environment: ' section"; else fail "box-$d: AGENTS.md has no '## Environment: ' line (agent-sync logs: docker compose logs agent-sync)"; fi
   done
@@ -450,7 +465,7 @@ echo "== hosted apps (apps.json: other repos' compose projects behind this site'
 [[ -n $APPS ]] || echo "INFO  no hosted apps"
 while read -r name host access <&3; do
   [[ -n $name ]] || continue
-  dns=$(dig +short "$host" A 2>/dev/null | tail -1)
+  dns=$(resolve A "$host")
   if [[ $dns == "$IP" ]]; then pass "A $host -> $IP"; else fail "A $host -> '$dns' (want $IP; the app repo owns this record)"; fi
   # Only Caddy from this compose project may sit on an app network.
   members=$(vm "sudo docker network inspect $NAME-app-$name --format '{{range .Containers}}{{.Name}} {{end}}'" 2>&1)

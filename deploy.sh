@@ -5,16 +5,19 @@
 #   ./deploy.sh release-check  ON the host, as root: the preflight of release-local, which changes nothing on the host.
 #                              Exit status 3: the site needs a manual `app` deploy first (see below)
 #   ./deploy.sh release-local  ON the host, as root: uses the retained secrets and fetches the gate on a cache miss
-# A site normally runs them through `scripts/site.sh <site dir> <app|release-check|release-local>`, which copies the
-# site's files over this tree. The host already runs Docker; making or resizing it is the site's own business.
+#   ./deploy.sh render-input   the secrets as KEY=VALUE lines (render-secrets.sh's names) on stdout, never a terminal: for a
+#                              CI job that sends them to the host, where CHAMBERBOX_RENDER_INPUT=<file> (root 0600) makes
+#                              release-check and release-local use them instead of the retained ones
+# A site normally runs them through `scripts/site.sh <site dir> <app|render-input|release-check|release-local>`, which
+# copies the site's files over this tree. The host already runs Docker; making or resizing it is the site's own business.
 #
 # A successful `app` leaves the render input it used (only the keys render-secrets.sh needs, root 0600) in
 # /etc/<name>/secrets/render-input.env. A release renders its secrets from that file, which render-secrets.sh checks before
 # using it. It exits 3 instead of releasing when the retained input cannot serve the site as it is now: a key the site
-# newly needs (a developer, an integration), no retained input, or an agent.configRepo that no `app` deploy registered
-# (its deploy key is registered on GitHub with `gh`, which a release has no credentials for). Run `app` then.
+# newly needs (a developer, an integration; not with CHAMBERBOX_RENDER_INPUT), no retained input, or an
+# agent.configRepo that no `app` deploy registered (its deploy key is registered on GitHub with `gh`, which a release has no credentials for). Run `app` then.
 #
-# Inputs (app):
+# Inputs (app, render-input):
 #   site.json, developers.json, apps.json   the site (scripts/render.ts validates them)
 #   The secrets come from exactly one source per run; setting both is an error. Key names come from site.json "env"; the
 #   restic keys are RESTIC_AWS_ACCESS_KEY_ID, RESTIC_AWS_SECRET_ACCESS_KEY, RESTIC_PASSWORD, RESTIC_S3_BUCKET,
@@ -22,7 +25,7 @@
 #   CHAMBERBOX_ENV_FILE                      an env file (default ./.env), read by a strict parser
 #   CHAMBERBOX_SECRETS_SSM_PATH              SSM Parameter Store path prefix, e.g. /acme/env/ : one parameter per key
 #                                            (/acme/env/MODEL_KEY_ALEX), read with the AWS CLI's
-#                                            get-parameters-by-path --recursive --with-decryption
+#                                            get-parameters --with-decryption: only the keys this site uses
 #   CHAMBERBOX_SECRETS_SSM_PROFILE           optional: AWS profile for that read (default: the AWS CLI's own)
 #   CHAMBERBOX_SECRETS_SSM_REGION            optional: AWS region for that read (default: the AWS CLI's own)
 #   CHAMBERBOX_HOST                          the Docker host (DNS name or IPv4); else site.json "host"
@@ -45,8 +48,8 @@ log() { printf '[chamberbox] %s\n' "$*" >&2; }
 die() { printf '[chamberbox] ERROR: %s\n' "$*" >&2; exit 1; }
 tools() { local t; for t in "$@"; do command -v "$t" >/dev/null || die "missing tool: $t"; done; }
 
-# One source per run (app only). SECRETS_FROM names it in messages.
-if [[ ${1:-} == app ]]; then
+# One source per run (app and render-input). SECRETS_FROM names it in messages.
+if [[ ${1:-} == app || ${1:-} == render-input ]]; then
   if [[ -n $SSM_PATH ]]; then
     [[ -z ${CHAMBERBOX_ENV_FILE:-} ]] || die "CHAMBERBOX_ENV_FILE and CHAMBERBOX_SECRETS_SSM_PATH are both set: use one source"
     [[ $SSM_PATH == */ ]] || SSM_PATH+=/
@@ -58,22 +61,26 @@ if [[ ${1:-} == app ]]; then
 fi
 
 envv() { local n="ENV_$1"; printf '%s' "${!n:-}"; }
-# Every parameter under $SSM_PATH becomes ENV_<KEY>. The values reach bun through a pipe (printf is a builtin), never a
-# command line or a file.
+# This site's keys under $SSM_PATH, and no others (a CI role may read only these), become ENV_<KEY>. The values reach
+# bun through a pipe (printf is a builtin), never a command line or a file.
 load_env_ssm() {
-  local json key val aws_opts=()
+  local json key val i aws_opts=() names=()
   [[ -z $SSM_PROFILE ]] || aws_opts+=(--profile "$SSM_PROFILE")
   [[ -z $SSM_REGION ]] || aws_opts+=(--region "$SSM_REGION")
-  json=$(aws ssm get-parameters-by-path ${aws_opts[@]+"${aws_opts[@]}"} \
-    --path "$SSM_PATH" --recursive --with-decryption --output json) \
-    || die "cannot read the secrets in SSM $SSM_PATH (is the AWS session logged in for ${SSM_PROFILE:-the default profile}?)"
-  # shellcheck disable=SC2016  # the single-quoted text is JavaScript; its ${…} is not shell
-  while IFS= read -r -d '' key && IFS= read -r -d '' val; do
-    [[ $key =~ ^[A-Z0-9_]+$ ]] || die "unexpected parameter name under $SSM_PATH (A-Z, 0-9, _ only)"
-    printf -v "ENV_$key" '%s' "$val"
-  done < <(printf '%s' "$json" | SSM_PATH=$SSM_PATH bun -e '
-    const prefix = process.env.SSM_PATH;
-    for (const p of JSON.parse(await Bun.stdin.text()).Parameters) process.stdout.write(`${p.Name.slice(prefix.length)}\0${p.Value}\0`);')
+  while IFS= read -r key; do names+=("$SSM_PATH${key#*=}"); done < <(secret_pairs | sort -u -t= -k2)
+  # get-parameters takes 10 names at most. A missing one is reported by secret_lines.
+  for ((i = 0; i < ${#names[@]}; i += 10)); do
+    json=$(aws ssm get-parameters ${aws_opts[@]+"${aws_opts[@]}"} \
+      --names "${names[@]:i:10}" --with-decryption --output json) \
+      || die "cannot read the secrets in SSM $SSM_PATH (is the AWS session logged in for ${SSM_PROFILE:-the default profile}?)"
+    # shellcheck disable=SC2016  # the single-quoted text is JavaScript; its ${…} is not shell
+    while IFS= read -r -d '' key && IFS= read -r -d '' val; do
+      [[ $key =~ ^[A-Z0-9_]+$ ]] || die "unexpected parameter name under $SSM_PATH (A-Z, 0-9, _ only)"
+      printf -v "ENV_$key" '%s' "$val"
+    done < <(printf '%s' "$json" | SSM_PATH=$SSM_PATH bun -e '
+      const prefix = process.env.SSM_PATH;
+      for (const p of JSON.parse(await Bun.stdin.text()).Parameters) process.stdout.write(`${p.Name.slice(prefix.length)}\0${p.Value}\0`);')
+  done
 }
 load_env_file() {
   [[ -f $ENV_FILE ]] || die "$ENV_FILE not found (set CHAMBERBOX_ENV_FILE, or CHAMBERBOX_SECRETS_SSM_PATH to read SSM)"
@@ -102,15 +109,20 @@ mount_volumes() { jq -r '[.[] | (.mounts // [])[] | .volume] | unique[]' "$DEVS"
 # The env-file key for a site.json "env" template and a developer: {DEV} is the name upper-cased, "-" as "_".
 key_for() { local t; t=$(site ".env.$1"); printf '%s' "${t//\{DEV\}/$(printf '%s' "${2:-}" | tr 'a-z-' 'A-Z_')}"; }
 
-# KEY=VALUE lines for render-secrets.sh (its names), from the env file (the site's names). Dies on a missing value.
-secret_lines() {
+# One line per secret: <render-secrets.sh's name>=<the site's key>.
+secret_pairs() {
   local d k pairs=()
   pairs+=("OAUTH2_PROXY_CLIENT_ID=$(key_for oauthClientId)" "OAUTH2_PROXY_CLIENT_SECRET=$(key_for oauthClientSecret)")
   for k in RESTIC_AWS_ACCESS_KEY_ID RESTIC_AWS_SECRET_ACCESS_KEY RESTIC_PASSWORD RESTIC_S3_BUCKET RESTIC_S3_REGION; do pairs+=("$k=$k"); done
   for d in $(dev_names); do pairs+=("MODEL_KEY_$d=$(key_for modelKey "$d")"); done
   for d in $(devs_with homeProxy); do pairs+=("RELAY_AUTHKEY_$d=$(key_for relayAuthKey "$d")"); done
   for d in $(devs_with fastmail); do pairs+=("FASTMAIL_API_TOKEN_$d=$(key_for fastmailToken "$d")"); done
-  for k in "${pairs[@]}"; do
+  printf '%s\n' "${pairs[@]}"
+}
+# KEY=VALUE lines for render-secrets.sh (its names), from the secrets source (the site's names). Dies on a missing value.
+secret_lines() {
+  local k
+  for k in $(secret_pairs); do
     [[ -n $(envv "${k#*=}") ]] || die "${k#*=} missing or empty in $SECRETS_FROM"
     printf '%s=%s\n' "${k%%=*}" "$(envv "${k#*=}")"
   done
@@ -224,8 +236,11 @@ deploy_app() {
   log "done. Next: verify (scripts/site.sh <site> verify); then open https://$(jq -r '.[0].name' "$DEVS").$(site .domain)"
 }
 
+release_input() { [[ -z ${CHAMBERBOX_RENDER_INPUT:-} ]] || printf -- "--input '%s'" "$CHAMBERBOX_RENDER_INPUT"; }
+
 # The release's checks, which change nothing on the host: a Linux host, root, the tools, the admin user, the front and
-# the volumes, and the retained render input against the site as it is now (render-secrets.sh --release check, status 3).
+# the volumes, and the render input (retained, or CHAMBERBOX_RENDER_INPUT) against the site as it is now
+# (render-secrets.sh --release check, status 3).
 release_preflight() {
   WHERE=local; SUDO=
   [[ $(uname -s) == Linux ]] || die "release runs on the Linux host itself"
@@ -236,7 +251,7 @@ release_preflight() {
   (cd "$HERE" && bun scripts/render.ts) || die "render failed"
   id "$ADMIN" >/dev/null 2>&1 || die "adminUser $ADMIN does not exist on this host"
   host_needs
-  host "bash '$HERE/render-secrets.sh' --release check $(render_args)"
+  host "bash '$HERE/render-secrets.sh' --release check $(release_input) $(render_args)"
 }
 
 # The steps of app on this host: no ssh, and the secrets from the retained render input. The preflight runs
@@ -252,7 +267,7 @@ deploy_local() {
   chown -R "$ADMIN:$group" "$REMOTE"
   chmod -R u+rwX,go+rX,go-w "$REMOTE"
 
-  host "bash $REMOTE/render-secrets.sh --release local $(render_args)"
+  host "bash $REMOTE/render-secrets.sh --release local $(release_input) $(render_args)"
   host "$(host_steps)"
   log "done. Next: verify (scripts/site.sh <site> verify)"
 }
@@ -264,9 +279,15 @@ case ${1:-} in
     [[ -z $(site .agent.configRepo) ]] || tools gh
     load_env
     deploy_app ;;
+  render-input)
+    [[ ! -t 1 ]] || die "render-input prints secrets: only into a pipe"
+    tools bun jq
+    [[ -z $SSM_PATH ]] || tools aws
+    load_env
+    secret_lines ;;
   release-check)
     release_preflight
     log "$NAME: release-check ok; release-local can run" ;;
   release-local) deploy_local ;;
-  *) echo "usage: $0 <app|release-check|release-local>" >&2; exit 2 ;;
+  *) echo "usage: $0 <app|render-input|release-check|release-local>" >&2; exit 2 ;;
 esac

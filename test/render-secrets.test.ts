@@ -218,6 +218,60 @@ suite("release", () => {
 		expect(retained()).not.toContain("MODEL_KEY_sam");
 	});
 
+	/** The secrets a CI job sent, in a root-only file on the host. */
+	function sent(text: string, fileMode = 0o600) {
+		const path = join(root, "sent.env");
+		writeFileSync(path, text, { mode: fileMode });
+		chmodSync(path, fileMode);
+		return path;
+	}
+
+	test("--input: new and changed secrets are released without a manual deploy, and retained", () => {
+		setup(true);
+		deploy(true, ["alex"]);
+		const file = sent(input(["alex", "sam"]).replace("client-secret", "rotated-secret"));
+		const before = snapshot();
+		const args = ["--input", file, "--agent-config", REPO, "alex", "sam"];
+		expect(render(["--release", "check", ...args]).code).toBe(0);
+		expect(snapshot()).toBe(before);
+		expect(render(["--release", "local", ...args]).code).toBe(0);
+		expect(read("oauth2-proxy.env")).toContain("rotated-secret");
+		expect(retained()).not.toContain("rotated-secret");
+		expect(render(["--promote", REPO]).code).toBe(0);
+		expect(retained()).toContain("OAUTH2_PROXY_CLIENT_SECRET=rotated-secret");
+		expect(retained()).toContain("MODEL_KEY_sam=");
+	});
+
+	test("--input: a bad file is refused with status 3, no value shown, nothing written", () => {
+		setup(true);
+		deploy(true, ["alex"]);
+		const before = snapshot();
+		const good = input(["alex"]);
+		for (const [text, says, fileMode] of [
+			[good.replace(/^RESTIC_PASSWORD=.*\n/m, ""), "RESTIC_PASSWORD is not in the secrets sent"],
+			[`${good}hunter2 line\n`, "not KEY=VALUE"],
+			[`${good}RESTIC_PASSWORD=hunter2\n`, "twice"],
+			[good, "mode 0600", 0o640],
+		] as [string, string, number?][]) {
+			const file = sent(text, fileMode);
+			for (const releaseMode of ["check", "local"]) {
+				const r = render(["--release", releaseMode, "--input", file, "--agent-config", REPO, "alex"]);
+				expect(r.code).toBe(3);
+				expect(r.err).toContain(says);
+				expect(r.err + r.out).not.toContain("hunter2");
+			}
+		}
+		expect(snapshot()).toBe(before);
+	});
+
+	test("--input does not register a config repository, and goes only with --release", () => {
+		setup(true);
+		deploy(true, ["alex"]);
+		const file = sent(input(["alex"]));
+		expect(render(["--release", "check", "--input", file, "--agent-config", OTHER_REPO, "alex"]).code).toBe(3);
+		expect(render(["--input", file, "alex"], input(["alex"])).code).toBe(2);
+	});
+
 	test("an unknown mode is a usage error", () => {
 		setup(false);
 		expect(render(["--release", "now", "alex"]).code).toBe(2);

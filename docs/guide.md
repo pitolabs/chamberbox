@@ -26,7 +26,7 @@ CHAMBERBOX_REF=<40-hex commit of chamberbox main>
 ```
 
 The site's deploy wrapper fetches exactly that commit into a throwaway folder (git checks every object against the
-hash), and runs `scripts/site.sh <site dir> <render|check|app|verify|release-check|release-local>` from it. A site can have Renovate's `git-refs`
+hash), and runs `scripts/site.sh <site dir> <render|check|app|verify|render-input|release-check|release-local>` from it. A site can have Renovate's `git-refs`
 datasource move the pin to the newest `main` with a regex manager on `versions.env` (`currentDigest` capture,
 `currentValueTemplate: "main"`), so an upgrade is one change whose CI runs `check`.
 
@@ -54,6 +54,11 @@ For a host-side release, first deploy once with `app`. It keeps only the render 
 checks the inputs without touching the live site. Exit 3 requires `app` again, for example to supply a new key
 or register a different agent config repository. The site wrapper must validate the revision and serialize deployments.
 
+A CI job can also supply the secrets: `scripts/site.sh <site dir> render-input` prints them as `KEY=VALUE` lines. Send them
+to the host over ssh stdin, into a root-only file (0600), and set `CHAMBERBOX_RENDER_INPUT=<file>` for `release-check` and
+`release-local`; a new or changed key then needs no `app`. `scripts/site.sh <site dir> verify` with `CHAMBERBOX_LOCAL=1`
+and `CHAMBERBOX_HOST=<the host's IPv4>` runs the verification on the host itself, as root.
+
 Back up the WhatsApp session volumes before moving to GOWA 10: startup migrates the chat database. List results now
 include pagination, and `get_messages` defaults to 25 messages.
 
@@ -63,10 +68,10 @@ For `app` the secrets come from exactly one source per run; setting both is an e
   `#` comments), read by a strict parser.
 - `CHAMBERBOX_SECRETS_SSM_PATH`: an SSM Parameter Store path such as `/acme/env/`, one SecureString (or String) parameter
   per key, named `<path><KEY>` (`/acme/env/MODEL_KEY_ALEX`). `deploy.sh` runs
-  `aws ssm get-parameters-by-path --recursive --with-decryption` and hands the values to the script through a pipe,
+  `aws ssm get-parameters --with-decryption` for the keys the site uses and hands the values to the script through a pipe,
   never a command line or a file. `CHAMBERBOX_SECRETS_SSM_PROFILE` and `CHAMBERBOX_SECRETS_SSM_REGION` pick the AWS
-  profile and region (default: the AWS CLI's own). The caller needs `ssm:GetParametersByPath` on the path and
-  `kms:Decrypt` on the key that encrypts it; every parameter name under the path must be `A-Z`, `0-9`, `_` only.
+  profile and region (default: the AWS CLI's own). The caller needs `ssm:GetParameters` on those keys and
+  `kms:Decrypt` on the key that encrypts it; key names are `A-Z`, `0-9`, `_` only.
 
 `./verify.sh` prints evidence for DNS, TLS, exposure, IPv6, the host firewall, the login gate, each box (health,
 versions, a model reply, agent instructions, isolation, mounts) and each opt-in, then `== result: N failure(s)`. The
