@@ -119,6 +119,9 @@ jobs:
           # The toolchains run as the box's user, from the image alone (no home volume).
           docker run --rm --cap-drop ALL --security-opt no-new-privileges:true --entrypoint sh chamberbox-box:local -ec '
             bun --version; bunx --version; uv --version; uvx --version; mise --version; pulumi version; command -v pulumi-language-nodejs'
+          # OpenCode sends agents to /tmp/opencode: the box's user must be able to write there.
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges:true --entrypoint sh chamberbox-box:local -ec '
+            opencode --version; touch /tmp/opencode/write-test'
           # OpenChamber runs the OpenCode it bundles: OPENCODE_VERSION is that one. (Single quotes: the box's shell
           # expands it.)
           # shellcheck disable=SC2016

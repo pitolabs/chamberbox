@@ -1,6 +1,8 @@
 # OpenChamber + OpenCode developer box: OpenChamber 2.11.0 + OpenCode 2.6.4 (arm64 Debian bookworm).
 # Built on the Docker host by deploy.sh; one container per developer, each with its own volumes and network.
 # Versions: keep in step with versions.env (test/static.sh checks).
+# /tmp/opencode: OpenCode's npm postinstall creates it as root, and OpenCode sends agents there for temporary files.
+# Without it in the image, OpenCode creates it at start as the box's user.
 FROM node:26-bookworm@sha256:46b1474ea201f33d5e7e48161021d9951de265d886ec0e638ebfb430ac3e84be
 
 RUN set -eux; \
@@ -30,7 +32,8 @@ RUN set -eux; \
     chown -R box:box /home/box /workspace; \
     mkdir -p /run/chamberbox; \
     chown box:box /run/chamberbox; \
-    chmod 0700 /run/chamberbox
+    chmod 0700 /run/chamberbox; \
+    rm -rf /tmp/opencode
 
 # The toolchains repositories expect: Bun, uv, mise and Pulumi, each checked against its release's sha256. A copy a
 # developer installed in the home (~/.local/bin, ~/.bun/bin) wins when it comes first on their PATH.
