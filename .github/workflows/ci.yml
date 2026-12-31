@@ -76,6 +76,7 @@ jobs:
           GH_TOKEN: ${{ github.token }} # zizmor's online audits (known-vulnerable-actions, stale refs)
       - run: mise run check:shell
       - run: mise run check:vulns
+      - run: mise run check:docker
 
   privacy:
     # public-repo-standard: a backstop, not prevention (the hooks are): when it runs, the commits are already public.

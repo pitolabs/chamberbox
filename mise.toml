@@ -23,6 +23,10 @@ run = 'files=$(git ls-files "*.sh" ".githooks/*"); [ -z "$files" ] || shellcheck
 description = "Known vulnerabilities in lockfiles (osv-scanner; osv-scanner.toml holds dated ignores)"
 run = 'osv-scanner scan source --recursive . || { s=$?; [ "$s" -eq 128 ] && echo "osv-scanner: nothing to scan" || exit "$s"; }'
 
+[tasks."check:docker"]
+description = "Dockerfile steps that copy a whole tree from an earlier layer (scripts/check-docker-layers.mjs)"
+run = "node scripts/check-docker-layers.mjs"
+
 [tasks.check]
 description = "Every base check"
-depends = ["check:secrets", "check:workflows", "check:shell", "check:vulns"]
+depends = ["check:secrets", "check:workflows", "check:shell", "check:vulns", "check:docker"]
